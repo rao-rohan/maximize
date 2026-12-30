@@ -173,7 +173,8 @@ final class RimRenderer {
         float lens = exp(f.outer / 5.0);
 
         float3 backdrop = u[1].w > 0.5 ? wallpaper.sample(smp, (p - n * lens * 14.0) / size).rgb : float3(0.80, 0.87, 1.0);
-        float light = 0.5 - 0.5 * n.y; // Lit from above.
+        // Lit from above, but only near the edge: deep inside, the normal flips abruptly.
+        float light = 0.5 - 0.5 * n.y * saturate(lens);
         float3 glass = mix(backdrop, float3(1.0), 0.24 + 0.16 * light);
         glass += edge * (0.18 + 0.30 * light);
         float alpha = u[1].w > 0.5 ? 1.0 : 0.62;
