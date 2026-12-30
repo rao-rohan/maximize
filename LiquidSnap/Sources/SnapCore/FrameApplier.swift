@@ -30,7 +30,7 @@ public enum FrameApplier {
     /// A timeout ends the sequence, because each further call would block for the full timeout.
     /// Other errors don't: a fixed-size window rejects the size but can still be moved.
     public static func apply(
-        target: CGRect, original: CGRect, layout: SnapLayout?, to window: some WindowAccess
+        target: CGRect, original: CGRect, visible: CGRect, to window: some WindowAccess
     ) -> ApplyResult {
         var result = ApplyResult(requested: target)
         func attempt(_ operation: () throws -> Void) {
@@ -55,14 +55,13 @@ public enum FrameApplier {
         attempt { result.actual = try window.readFrame() }
 
         if let actual = result.actual {
-            let wanted = layout?.origin(for: actual.size) ?? target.origin
-            if abs(wanted.x - actual.minX) > 1 || abs(wanted.y - actual.minY) > 1 {
-                attempt { try window.setPosition(wanted) }
+            if abs(target.minX - actual.minX) > 1 || abs(target.minY - actual.minY) > 1 {
+                attempt { try window.setPosition(target.origin) }
                 attempt { result.actual = try window.readFrame() }
                 result.positionCorrected = true
             }
         }
-        if let layout, let actual = result.actual, !isReachable(actual, in: layout.visible) {
+        if let actual = result.actual, !isReachable(actual, in: visible) {
             attempt { try window.setSize(original.size) }
             attempt { try window.setPosition(original.origin) }
             attempt { result.actual = try window.readFrame() }

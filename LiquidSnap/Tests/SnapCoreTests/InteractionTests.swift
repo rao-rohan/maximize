@@ -116,6 +116,18 @@ final class SnapGroupTests: XCTestCase {
         let g = try pair().fitting(minimums: [2: CGSize(width: 400, height: 0)], visible: visible)
         XCTAssertEqual(g.frames[1], R(100, 100, 600, 500)); XCTAssertEqual(g.frames[2], R(710, 100, 400, 500))
     }
+    func testNeighbours() throws {
+        let g = try XCTUnwrap(pair().adding(3, size: CGSize(width: 400, height: 300), to: 2, edge: .bottom, visible: visible))
+        XCTAssertEqual(Set(g.neighbours.map { "\($0)-\($1)" }), ["1-2", "1-3", "2-3"])
+    }
+    func testDirectResizeMovesDividersAndOuterEdges() throws {
+        let inner = try pair().resized(1, to: R(100, 100, 640, 500))
+        XCTAssertEqual(inner.frames[1], R(100, 100, 640, 500)); XCTAssertEqual(inner.frames[2], R(750, 100, 260, 500))
+        let outer = try pair().resized(2, to: R(710, 100, 340, 540))
+        XCTAssertEqual(outer.frames[1], R(100, 100, 600, 540)); XCTAssertEqual(outer.frames[2], R(710, 100, 340, 540))
+        let left = try pair().resized(1, to: R(60, 100, 640, 500))
+        XCTAssertEqual(left.frames[1], R(60, 100, 640, 500)); XCTAssertEqual(left.frames[2], R(710, 100, 300, 500))
+    }
     func testRemoving() throws {
         let g = try XCTUnwrap(pair().adding(3, size: CGSize(width: 400, height: 300), to: 2, edge: .bottom, visible: visible))
         XCTAssertEqual(g.removing(3)?.frames[2], R(710, 100, 300, 500))

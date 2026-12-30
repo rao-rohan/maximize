@@ -5,10 +5,6 @@ on:
     paths: ["LiquidSnap/**", ".github/workflows/liquidsnap.yml"]
   workflow_dispatch:
 
-concurrency:
-  group: liquidsnap-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -22,46 +18,49 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Versions
-        run: sw_vers; xcodebuild -version; swift --version
+        run: sw_vers; xcodebuild -version; swift --version; mkdir -p out
       - name: Unit tests
         run: swift test
-      - name: Build
+      - name: Build without warnings
         run: |
           set -o pipefail
-          swift build -c release --product HandoffSpike 2>&1 | tee build.log
-          ! grep -E "warning:" build.log
-      - name: Which permissions the runner already has
+          swift build -c release --product LiquidSnap 2>&1 | tee out/build.log
+          ! grep "warning:" out/build.log
+      - name: Permissions the runner already has
         continue-on-error: true
         run: |
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
-            "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture')"
+            "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture','kTCCServicePostEvent')"
       - name: Open real apps
         run: |
-          mkdir -p out
-          for i in $(seq 40); do echo "Line $i: text that should reflow, not stretch, when the window is resized."; done > /tmp/sample.txt
-          open -a TextEdit /tmp/sample.txt
+          for i in $(seq 40); do echo "Line $i: this text should reflow, not stretch, when the window is resized."; done > /tmp/Newsletter.txt
+          printf '<title>Main</title><body style="font:18px system-ui;margin:40px"><h1>Hello, January</h1>%s' "$(for i in $(seq 12); do echo '<p>Thank you for a good year. You read, you replied, and the page should reflow.</p>'; done)" > /tmp/main.html
+          defaults write com.apple.dock autohide -bool false
+          open -a TextEdit /tmp/Newsletter.txt
           open -a Terminal
-          open -a Safari /tmp/sample.txt || true
-          open -na "Google Chrome" --args --no-first-run --no-default-browser-check file:///tmp/sample.txt
-          brew install --cask visual-studio-code >/dev/null 2>&1 && open -a "Visual Studio Code" || echo "VS Code unavailable"
-          sleep 20
-          screencapture -x out/before.png || true
-      - name: End-to-end
+          open -na "Google Chrome" --args --no-first-run --no-default-browser-check --app=file:///tmp/main.html
+          sleep 15
+          screencapture -x out/before.png
+      - name: Demo, end to end
         run: |
-          # The screen recording is of this disposable machine's test windows, made by a system
-          # tool. The app itself never writes captures.
-          screencapture -v -V 150 -x out/run.mov & recorder=$!
+          # A system tool records this disposable machine's screen. The app never writes captures.
+          bin="$(swift build -c release --show-bin-path)/LiquidSnap"
+          LIQUIDSNAP_LOG=1 "$bin" > out/app.log 2>&1 & app=$!
+          sleep 4
+          screencapture -v -V 45 -x out/demo.mov & recorder=$!
           sleep 2
-          set -o pipefail; status=0
-          perl -e 'alarm 240; exec @ARGV' "$(swift build -c release --show-bin-path)/HandoffSpike" \
-            --e2e TextEdit Safari Code Terminal "Google Chrome" 2>&1 | tee out/e2e.log || status=$?
-          kill -INT $recorder 2>/dev/null || true; wait $recorder || true
-          screencapture -x out/after.png || true
+          status=0
+          perl -e 'alarm 90; exec @ARGV' "$bin" --drive "Google Chrome" TextEdit Terminal > out/drive.log 2>&1 || status=$?
+          cat out/drive.log; echo ---; cat out/app.log
+          sleep 3
+          echo "idle CPU: $(top -l 3 -s 1 -pid $app -stats cpu | tail -1)" | tee out/idle.log
+          wait $recorder || true
+          screencapture -x out/after.png
+          kill -0 $app || { echo "app crashed"; status=1; }
+          kill $app || true
           exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: e2e
-          path: |
-            LiquidSnap/out
-            LiquidSnap/build.log
+          path: LiquidSnap/out

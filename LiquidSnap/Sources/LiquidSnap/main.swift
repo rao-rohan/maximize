@@ -4,11 +4,11 @@ import AppKit
 private enum App {
     // NSApplication.delegate is weak; this keeps the controller alive.
     static let controller: any NSApplicationDelegate =
-        CommandLine.arguments.contains("--e2e") ? E2EController() : SpikeController()
+        CommandLine.arguments.contains("--drive") ? DemoDriver() : AppController()
 
     static func run() {
         let app = NSApplication.shared
-        app.setActivationPolicy(CommandLine.arguments.contains("--e2e") ? .accessory : .regular)
+        app.setActivationPolicy(.accessory)
         app.delegate = controller
         app.run()
     }

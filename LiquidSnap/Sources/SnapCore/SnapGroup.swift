@@ -191,6 +191,43 @@ public struct SnapGroup: Equatable, Sendable {
         return g
     }
 
+    /// Windows that share an edge, for drawing the liquid between them.
+    public var neighbours: [(WindowKey, WindowKey)] {
+        let frames = self.frames
+        var pairs: [(WindowKey, WindowKey)] = []
+        for (c, column) in columns.enumerated() {
+            for (a, b) in zip(column.cells, column.cells.dropFirst()) { pairs.append((a.key, b.key)) }
+            guard c + 1 < columns.count else { continue }
+            for a in column.cells {
+                for b in columns[c + 1].cells {
+                    if let f = frames[a.key], let g = frames[b.key], min(f.maxY, g.maxY) - max(f.minY, g.minY) > 1 {
+                        pairs.append((a.key, b.key))
+                    }
+                }
+            }
+        }
+        return pairs
+    }
+
+    /// Follows a window the user resized directly: inner edges move dividers, outer ones the group.
+    public func resized(_ key: WindowKey, to new: CGRect) -> SnapGroup {
+        guard let p = position(of: key), let old = frames[key] else { return self }
+        var g = self
+        let left = new.minX - old.minX, right = new.maxX - old.maxX
+        let top = new.minY - old.minY, bottom = new.maxY - old.maxY
+        var widths = columnWidths
+        if p.column == 0 { g.rect.origin.x += left; g.rect.size.width -= left; widths[0] -= left }
+        if p.column == columns.count - 1 { g.rect.size.width += right; widths[p.column] += right }
+        g.setColumnWidths(widths)
+        if p.column > 0 { g = g.moving(.column(p.column - 1), by: left) }
+        if p.column < columns.count - 1 { g = g.moving(.column(p.column), by: right) }
+        if p.row == 0 { g.rect.origin.y += top; g.rect.size.height -= top }
+        if p.row == columns[p.column].cells.count - 1 { g.rect.size.height += bottom }
+        if p.row > 0 { g = g.moving(.row(column: p.column, row: p.row - 1), by: top) }
+        if p.row < columns[p.column].cells.count - 1 { g = g.moving(.row(column: p.column, row: p.row), by: bottom) }
+        return g
+    }
+
     // MARK: Weights
 
     private var columnWidths: [CGFloat] {

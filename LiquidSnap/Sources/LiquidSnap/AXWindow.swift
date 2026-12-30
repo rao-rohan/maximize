@@ -14,7 +14,7 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
     let title: String
     let windowID: CGWindowID?
     private let app: AXUIElement
-    private let element: AXUIElement
+    let element: AXUIElement
 
     private init(pid: pid_t, appName: String, title: String, windowID: CGWindowID?,
                  app: AXUIElement, element: AXUIElement) {
@@ -39,6 +39,21 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
                 windowID: WindowIDResolver.windowID(of: element, pid: pid, frame: frame),
                 app: app, element: element)
         }
+    }
+
+    static func find(_ id: CGWindowID, pid: pid_t, appName: String) -> AXWindow? {
+        windows(pid: pid, appName: appName).first { $0.windowID == id }
+    }
+
+    func setMinimized(_ on: Bool) {
+        AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, NSNumber(value: on))
+    }
+
+    /// The yellow button, in global points.
+    func minimizeButtonFrame() -> CGRect? {
+        guard let button = try? Self.copy(element, kAXMinimizeButtonAttribute),
+              CFGetTypeID(button) == AXUIElementGetTypeID() else { return nil }
+        return try? Self.frame(of: button as! AXUIElement)
     }
 
     func raise() {
@@ -73,7 +88,7 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
 
     // MARK: Helpers
 
-    private static func frame(of element: AXUIElement) throws -> CGRect {
+    static func frame(of element: AXUIElement) throws -> CGRect {
         var origin = CGPoint.zero, size = CGSize.zero
         let position = try copy(element, kAXPositionAttribute), dimensions = try copy(element, kAXSizeAttribute)
         // A CFTypeRef can't be conditionally cast to a CF class, so check the type ID first.
@@ -83,7 +98,7 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
         return CGRect(origin: origin, size: size)
     }
 
-    private static func copy(_ element: AXUIElement, _ name: String) throws -> CFTypeRef {
+    static func copy(_ element: AXUIElement, _ name: String) throws -> CFTypeRef {
         var value: CFTypeRef?
         try check(AXUIElementCopyAttributeValue(element, name as CFString, &value))
         guard let value else { throw WindowAccessError.failed(AXError.noValue.rawValue) }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests, builds, bundles and signs build/HandoffSpike.app.
+# Tests, builds, bundles and signs build/LiquidSnap.app.
 # Set SIGN_IDENTITY to choose a certificate; otherwise the first Apple Development one is used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,11 +13,11 @@ if [[ -z "$identity" ]]; then
 fi
 
 swift test
-swift build -c release --product HandoffSpike
-app=build/HandoffSpike.app
+swift build -c release --product LiquidSnap
+app=build/LiquidSnap.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
-cp "$(swift build -c release --show-bin-path)/HandoffSpike" "$app/Contents/MacOS/"
+cp "$(swift build -c release --show-bin-path)/LiquidSnap" "$app/Contents/MacOS/"
 cp Support/Info.plist "$app/Contents/"
 codesign --force --options runtime --sign "$identity" "$app"
 codesign --verify --strict "$app"

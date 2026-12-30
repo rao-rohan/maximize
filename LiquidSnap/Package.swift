@@ -8,7 +8,7 @@ var targets: [Target] = [
 
 // SnapCore has no Apple-framework dependency, so its tests also run on Linux.
 #if os(macOS)
-targets.append(.executableTarget(name: "HandoffSpike", dependencies: ["SnapCore"]))
+targets.append(.executableTarget(name: "LiquidSnap", dependencies: ["SnapCore"]))
 #endif
 
 let package = Package(name: "LiquidSnap", platforms: [.macOS(.v14)], targets: targets)

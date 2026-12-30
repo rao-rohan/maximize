@@ -26,16 +26,24 @@ enum WindowCapture {
         return try await image(filter, config)
     }
 
-    /// Everything in `rect` (top-left global points, within the display) except one window.
+    /// Everything in `rect` (top-left global points, within the display) except some windows.
     static func background(
-        _ rect: CGRect, without id: CGWindowID, display displayID: CGDirectDisplayID, in content: SCShareableContent
+        _ rect: CGRect, without ids: Set<CGWindowID>, display displayID: CGDirectDisplayID, in content: SCShareableContent
     ) async throws -> CGImage {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { throw CaptureError.displayNotFound }
-        let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { $0.windowID == id })
+        let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { ids.contains($0.windowID) })
         let config = configuration(size: rect.size, scale: CGFloat(filter.pointPixelScale))
         let origin = CGDisplayBounds(displayID).origin
         config.sourceRect = rect.offsetBy(dx: -origin.x, dy: -origin.y)
         return try await image(filter, config)
+    }
+
+    /// The desktop picture alone, small on purpose: scaling it up gives the rim its soft look.
+    static func wallpaper(display displayID: CGDirectDisplayID) async throws -> CGImage {
+        let content = try await shareableContent()
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) else { throw CaptureError.displayNotFound }
+        let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { $0.windowLayer >= 0 })
+        return try await image(filter, configuration(size: CGDisplayBounds(displayID).size, scale: 0.125))
     }
 
     private static func configuration(size: CGSize, scale: CGFloat) -> SCStreamConfiguration {

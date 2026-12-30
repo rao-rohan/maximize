@@ -1,0 +1,181 @@
+import AppKit
+import ApplicationServices
+import SnapCore
+
+/// Performs the demo with synthetic mouse input and checks where real windows end up:
+/// `LiquidSnap --drive <main app> <second app> <third app>`
+///
+/// Runs in a separate process from the app under test and shares no state with it, so it sees
+/// only what a user would. It can't judge how anything looks; record the screen for that.
+@MainActor
+final class DemoDriver: NSObject, NSApplicationDelegate {
+    private var failures = 0
+    private let clock = ContinuousClock()
+    private lazy var started = clock.now
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task { @MainActor in
+            await run()
+            print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
+            fflush(stdout)
+            exit(failures == 0 ? 0 : 1)
+        }
+    }
+
+    private func say(_ text: String) {
+        print(String(format: "%6.2fs  %@", (clock.now - started) / .seconds(1), text)); fflush(stdout)
+    }
+    private func check(_ ok: Bool, _ text: String) { say((ok ? "ok    " : "FAIL  ") + text); if !ok { failures += 1 } }
+    private func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+
+    private func run() async {
+        _ = started
+        let names = Array(CommandLine.arguments.drop { $0 != "--drive" }.dropFirst())
+        check(AXIsProcessTrusted(), "Accessibility granted")
+        check(CGPreflightScreenCaptureAccess(), "Screen Recording granted")
+        guard names.count == 3, let screen = NSScreen.screens.first else { check(false, "usage: --drive <main> <second> <third>"); return }
+        let area = ScreenSpace(primaryHeight: screen.frame.height).flip(screen.visibleFrame)
+        say("area \(area) scale \(screen.backingScaleFactor) \(screen.maximumFramesPerSecond) Hz")
+
+        var found: [AXWindow] = []
+        for name in names {
+            guard let w = await window(of: name) else { check(false, "\(name) has a window"); return }
+            found.append(w)
+        }
+        let main = found[0], second = found[1], third = found[2]
+        let w = area.width, h = area.height
+        await place(main, CGRect(x: area.minX + 0.04 * w, y: area.minY + 0.07 * h, width: 0.42 * w, height: 0.72 * h))
+        await place(third, CGRect(x: area.minX + 0.68 * w, y: area.minY + 0.58 * h, width: 0.28 * w, height: 0.36 * h))
+        await place(second, CGRect(x: area.minX + 0.62 * w, y: area.minY + 0.12 * h, width: 0.30 * w, height: 0.42 * h))
+        await pause(800)
+        guard let mainStart = frame(main), let secondStart = frame(second), let thirdStart = frame(third) else { check(false, "windows are listed"); return }
+
+        // A bridge that breaks: approach, then pull away and release. Nothing should snap.
+        await grab(second)
+        await drag(by: CGPoint(x: mainStart.maxX + 45 - secondStart.minX, y: 0), seconds: 0.9)
+        await pause(600)
+        await drag(by: CGPoint(x: 230, y: 0), seconds: 0.7)
+        await release()
+        await pause(900)
+        if let f = frame(second) {
+            check(f.size == secondStart.size && f.minX > mainStart.maxX + 150, "pulling away breaks the bridge, no snap: \(f)")
+            // Snap.
+            await grab(second)
+            await drag(by: CGPoint(x: mainStart.maxX + 32 - f.minX, y: 0), seconds: 1.1)
+        }
+        await pause(900)
+        say("release near main")
+        await release()
+        await pause(2200)
+        guard let m1 = frame(main), let s1 = frame(second) else { check(false, "windows still on screen"); return }
+        check(m1 == mainStart, "main window didn't move: \(m1)")
+        check(abs(s1.minX - m1.maxX - 10) <= 1 && abs(s1.minY - m1.minY) <= 1, "second snapped with a 10 pt gap: \(s1)")
+        check(abs(s1.height - m1.height) <= 20, "second matched main's height: \(s1.height) vs \(m1.height)")
+
+        // Third window under the second: main + stack.
+        await grab(third)
+        await drag(by: CGPoint(x: s1.minX + 14 - thirdStart.minX, y: s1.maxY + 26 - thirdStart.minY), seconds: 1.2)
+        await pause(900)
+        say("release under second")
+        await release()
+        await pause(2200)
+        guard let m2 = frame(main), let s2 = frame(second), let t2 = frame(third) else { check(false, "windows still on screen"); return }
+        check(abs(t2.minX - s2.minX) <= 1 && abs(t2.width - s2.width) <= 12, "stack shares a column: \(s2) \(t2)")
+        check(abs(t2.minY - s2.maxY - 10) <= 20 && t2.minY >= s2.maxY, "third is under second with a gap")
+        check(abs(t2.maxY - m2.maxY) <= 20 && abs(s2.minY - m2.minY) <= 1, "stack is as tall as main: \(m2)")
+
+        // Divider.
+        let divider = CGPoint(x: m2.maxX + 5, y: m2.midY - 60)
+        await move(to: divider, seconds: 0.4)
+        await press()
+        await drag(by: CGPoint(x: 90, y: 0), seconds: 1.0)
+        await pause(200)
+        await release()
+        await pause(1500)
+        guard let m3 = frame(main), let s3 = frame(second), let t3 = frame(third) else { check(false, "windows still on screen"); return }
+        check(m3.width > m2.width + 20, "divider widened main: \(m2.width) to \(m3.width)")
+        check(abs(s3.minX - m3.maxX - 10) <= 12 && abs(t3.minX - s3.minX) <= 1, "stack followed the divider: \(s3) \(t3)")
+
+        // Yellow button collapses all three.
+        if let button = await AXQueues.run(pid: main.pid, { main.minimizeButtonFrame() }) {
+            await move(to: CGPoint(x: button.midX, y: button.midY), seconds: 0.5)
+            await pause(200)
+            say("click minimize")
+            await press()
+            await pause(40)
+            await release()
+            await pause(3200)
+            check([main, second, third].allSatisfy { frame($0) == nil }, "all three windows are minimized")
+        } else { check(false, "main has a minimize button") }
+
+        // Control-Option-R restores them.
+        for down in [true, false] {
+            let key = CGEvent(keyboardEventSource: nil, virtualKey: 15, keyDown: down)
+            key?.flags = [.maskControl, .maskAlternate]
+            key?.post(tap: .cghidEventTap)
+        }
+        await pause(3500)
+        check(frame(main) == m3 && frame(second) == s3 && frame(third) == t3, "restore returns every window to its place")
+        let leftover = (CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []).filter {
+            $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.statusWindow))
+        }
+        say("overlay panels on screen: \(leftover.count)")
+    }
+
+    // MARK: Windows
+
+    private func frame(_ w: AXWindow) -> CGRect? { ListedWindow.current().first { $0.key == w.windowID }?.frame }
+
+    private func place(_ w: AXWindow, _ target: CGRect) async {
+        await AXQueues.run(pid: w.pid) {
+            w.raise()
+            _ = FrameApplier.apply(target: target, original: target, visible: target, to: w)
+        }
+        await pause(400)
+    }
+
+    private func window(of name: String) async -> AXWindow? {
+        for _ in 0..<20 {
+            for app in NSWorkspace.shared.runningApplications where app.localizedName == name {
+                let pid = app.processIdentifier
+                if let w = await AXQueues.run(pid: pid, { AXWindow.windows(pid: pid, appName: name) }).first(where: { $0.windowID != nil }) { return w }
+            }
+            await pause(500)
+        }
+        return nil
+    }
+
+    // MARK: Mouse
+
+    private var cursor = CGPoint(x: 400, y: 400)
+
+    private func post(_ type: CGEventType) {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: cursor, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+    private func press() async { post(.leftMouseDown); await pause(60) }
+    private func release() async { post(.leftMouseUp); await pause(30) }
+
+    /// Takes hold of the title bar near its right end, clear of tabs and traffic lights.
+    private func grab(_ w: AXWindow) async {
+        guard let f = frame(w) else { return }
+        await move(to: CGPoint(x: f.maxX - 60, y: f.minY + 9), seconds: 0.4)
+        await press()
+    }
+
+    private func move(to p: CGPoint, seconds: Double) async { await travel(to: p, seconds, .mouseMoved) }
+    private func drag(by d: CGPoint, seconds: Double) async {
+        await travel(to: CGPoint(x: cursor.x + d.x, y: cursor.y + d.y), seconds, .leftMouseDragged)
+    }
+
+    private func travel(to end: CGPoint, _ seconds: Double, _ type: CGEventType) async {
+        let start = cursor, from = clock.now
+        while true {
+            let t = min(1, (clock.now - from) / .seconds(seconds))
+            let e = t * t * (3 - 2 * t)
+            cursor = CGPoint(x: start.x + (end.x - start.x) * e, y: start.y + (end.y - start.y) * e)
+            post(type)
+            if t >= 1 { return }
+            await pause(8)
+        }
+    }
+}

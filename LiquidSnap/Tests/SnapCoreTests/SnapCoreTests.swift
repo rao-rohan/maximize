@@ -36,45 +36,6 @@ final class ScreenSpaceTests: XCTestCase {
     }
 }
 
-final class SnapLayoutTests: XCTestCase {
-    let visible = R(0, 25, 1440, 800)
-
-    func testSnapsRightWithGapAndMatchedHeight() throws {
-        let p = try XCTUnwrap(SnapLayout.plan(moving: R(800, 200, 400, 300), anchor: R(100, 100, 600, 500), visible: visible, gap: 8))
-        XCTAssertEqual(p.layout.side, .right)
-        XCTAssertEqual(p.target, R(708, 100, 400, 500))
-    }
-    func testSnapsLeft() throws {
-        let p = try XCTUnwrap(SnapLayout.plan(moving: R(50, 200, 400, 300), anchor: R(700, 100, 600, 500), visible: visible, gap: 8))
-        XCTAssertEqual(p.target, R(292, 100, 400, 500))
-    }
-    func testUsesOtherSideWhenPreferredIsFull() throws {
-        let p = try XCTUnwrap(SnapLayout.plan(moving: R(1200, 200, 400, 300), anchor: R(800, 100, 600, 500), visible: visible, gap: 8))
-        XCTAssertEqual(p.layout.side, .left)
-    }
-    func testShrinksWhenNeitherSideFits() throws {
-        let p = try XCTUnwrap(SnapLayout.plan(moving: R(700, 200, 700, 300), anchor: R(300, 100, 600, 500), visible: visible, gap: 8))
-        XCTAssertEqual(p.target, R(908, 100, 532, 500))
-    }
-    func testEqualRoomKeepsPreferredSide() throws {
-        let p = try XCTUnwrap(SnapLayout.plan(moving: R(800, 200, 700, 300), anchor: R(420, 100, 600, 500), visible: visible, gap: 8))
-        XCTAssertEqual(p.layout.side, .right)
-    }
-    func testRefusesWithoutRoom() {
-        XCTAssertNil(SnapLayout.plan(moving: R(700, 200, 700, 300), anchor: R(100, 100, 1240, 500), visible: visible, gap: 8))
-    }
-    func testNegativeCoordinateDisplay() throws {
-        let p = try XCTUnwrap(SnapLayout.plan(moving: R(-700, -900, 400, 300), anchor: R(-1800, -1000, 600, 500),
-                                              visible: R(-1920, -1080, 1920, 1080), gap: 8))
-        XCTAssertEqual(p.target, R(-1192, -1000, 400, 500))
-    }
-    func testOriginUsesAcceptedSizeAndStaysOnScreen() {
-        let l = SnapLayout(anchor: R(700, 100, 600, 500), visible: visible, gap: 8, side: .left)
-        XCTAssertEqual(l.origin(for: CGSize(width: 500, height: 500)).x, 192)
-        XCTAssertEqual(l.origin(for: CGSize(width: 900, height: 500)).x, 0)
-    }
-}
-
 private final class FakeWindow: WindowAccess {
     var frame: CGRect
     var minSize = CGSize.zero
@@ -106,58 +67,57 @@ private final class FakeWindow: WindowAccess {
 
 final class FrameApplierTests: XCTestCase {
     let original = R(100, 100, 300, 300)
-    let layout = SnapLayout(anchor: R(700, 100, 600, 500), visible: R(0, 25, 1440, 800), gap: 8, side: .left)
+    let visible = R(0, 25, 1440, 800)
     let target = R(392, 100, 300, 500)
 
     func testOrderAndResult() {
         let w = FakeWindow(original)
-        let r = FrameApplier.apply(target: target, original: original, layout: layout, to: w)
+        let r = FrameApplier.apply(target: target, original: original, visible: visible, to: w)
         XCTAssertEqual(w.calls, ["getEnhanced", "size", "position", "size", "read"])
         XCTAssertEqual(r.actual, target)
         XCTAssertNil(r.error)
     }
-    func testMinimumWidthIsAcceptedAndRepositionedOnce() {
+    func testMinimumWidthIsAcceptedWithoutRetrying() {
         let w = FakeWindow(original); w.minSize = CGSize(width: 480, height: 0)
-        let r = FrameApplier.apply(target: target, original: original, layout: layout, to: w)
-        XCTAssertEqual(r.actual, R(212, 100, 480, 500))
-        XCTAssertTrue(r.positionCorrected)
-        XCTAssertEqual(w.calls.filter { $0 == "position" }.count, 2)
+        let r = FrameApplier.apply(target: target, original: original, visible: visible, to: w)
+        XCTAssertEqual(r.actual, R(392, 100, 480, 500))
+        XCTAssertEqual(w.calls.filter { $0 == "size" }.count, 2)
     }
     func testAppThatRefusesPositionDoesNotLoop() {
         let w = FakeWindow(original); w.forcedOrigin = CGPoint(x: 5, y: 60)
-        let r = FrameApplier.apply(target: target, original: original, layout: layout, to: w)
+        let r = FrameApplier.apply(target: target, original: original, visible: visible, to: w)
         XCTAssertEqual(r.actual?.origin, CGPoint(x: 5, y: 60))
         XCTAssertEqual(w.calls.filter { $0 == "position" }.count, 2)
         XCTAssertFalse(r.revertedToOriginal)
     }
     func testTimeoutStopsFurtherCalls() {
         let w = FakeWindow(original); w.timeoutOnCall = 2
-        let r = FrameApplier.apply(target: target, original: original, layout: layout, to: w)
+        let r = FrameApplier.apply(target: target, original: original, visible: visible, to: w)
         XCTAssertEqual(r.error, .timedOut)
         XCTAssertNil(r.actual)
         XCTAssertEqual(w.calls.count, 2)
     }
     func testFixedSizeWindowStillMoves() {
         let w = FakeWindow(original); w.sizeError = .failed(-25200)
-        let r = FrameApplier.apply(target: target, original: original, layout: layout, to: w)
+        let r = FrameApplier.apply(target: target, original: original, visible: visible, to: w)
         XCTAssertEqual(r.actual, R(392, 100, 300, 300))
         XCTAssertEqual(r.error, .failed(-25200))
     }
     func testEnhancedUITurnedOffThenRestored() {
         let w = FakeWindow(original); w.enhanced = true
-        let r = FrameApplier.apply(target: target, original: original, layout: layout, to: w)
+        let r = FrameApplier.apply(target: target, original: original, visible: visible, to: w)
         XCTAssertEqual(w.calls[1], "enhanced=false")
         XCTAssertEqual(w.calls.last, "enhanced=true")
         XCTAssertFalse(r.enhancedUIRestoreFailed)
     }
     func testEnhancedUIRestoredAfterTimeout() {
         let w = FakeWindow(original); w.enhanced = true; w.timeoutOnCall = 3
-        _ = FrameApplier.apply(target: target, original: original, layout: layout, to: w)
+        _ = FrameApplier.apply(target: target, original: original, visible: visible, to: w)
         XCTAssertEqual(w.enhanced, true)
     }
     func testOffScreenResultIsReverted() {
         let w = OffscreenOnce(original)
-        let r = FrameApplier.apply(target: target, original: original, layout: layout, to: w)
+        let r = FrameApplier.apply(target: target, original: original, visible: visible, to: w)
         XCTAssertTrue(r.revertedToOriginal)
         XCTAssertEqual(r.actual, original)
     }
@@ -206,7 +166,7 @@ final class SpringTests: XCTestCase {
     }
 }
 
-final class MatcherAndReportTests: XCTestCase {
+final class WindowMatcherTests: XCTestCase {
     func testMatch() {
         let list = [WindowListEntry(id: 1, pid: 9, frame: R(0, 0, 100, 100)),
                     WindowListEntry(id: 2, pid: 9, frame: R(50, 0, 100, 100)),
@@ -218,11 +178,5 @@ final class MatcherAndReportTests: XCTestCase {
         let list = [WindowListEntry(id: 1, pid: 9, frame: R(0, 0, 100, 100)),
                     WindowListEntry(id: 2, pid: 9, frame: R(1, 0, 100, 100))]
         XCTAssertNil(WindowMatcher.match(pid: 9, frame: R(0, 0, 100, 100), in: list))
-    }
-    func testRowHasAsManyCellsAsTheHeader() {
-        var r = HandoffReport(app: "A|B", mode: "Reflow", original: R(0, 0, 1, 1), requested: R(0, 0, 2, 2))
-        r.notes = ["x"]
-        let columns = HandoffReport.header.split(separator: "\n")[0].filter { $0 == "|" }.count
-        XCTAssertEqual(r.row.filter { $0 == "|" }.count, columns)
     }
 }
