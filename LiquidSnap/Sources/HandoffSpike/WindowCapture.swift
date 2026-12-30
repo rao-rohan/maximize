@@ -1,0 +1,88 @@
+import CoreGraphics
+import Foundation
+import ScreenCaptureKit
+import SnapCore
+
+enum CaptureError: Error { case timedOut, windowNotFound, displayNotFound, noResult }
+
+/// Captures stay in memory only. Nothing here writes to disk.
+enum WindowCapture {
+    static let timeout = 1.0
+
+    static func shareableContent() async throws -> SCShareableContent {
+        try await withDeadline { finish in
+            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
+                finish(result(content, error))
+            }
+        }
+    }
+
+    /// The window alone, even if covered, with transparent corners and no shadow.
+    static func window(_ id: CGWindowID, in content: SCShareableContent) async throws -> CGImage {
+        guard let window = content.windows.first(where: { $0.windowID == id }) else { throw CaptureError.windowNotFound }
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let config = configuration(size: filter.contentRect.size, scale: CGFloat(filter.pointPixelScale))
+        config.ignoreShadowsSingleWindow = true
+        return try await image(filter, config)
+    }
+
+    /// Everything in `rect` (top-left global points, within the display) except one window.
+    static func background(
+        _ rect: CGRect, without id: CGWindowID, display displayID: CGDirectDisplayID, in content: SCShareableContent
+    ) async throws -> CGImage {
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) else { throw CaptureError.displayNotFound }
+        let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { $0.windowID == id })
+        let config = configuration(size: rect.size, scale: CGFloat(filter.pointPixelScale))
+        let origin = CGDisplayBounds(displayID).origin
+        config.sourceRect = rect.offsetBy(dx: -origin.x, dy: -origin.y)
+        return try await image(filter, config)
+    }
+
+    private static func configuration(size: CGSize, scale: CGFloat) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        let pixels = ScreenSpace.pixelSize(size, scale: scale)
+        config.width = pixels.width
+        config.height = pixels.height
+        config.showsCursor = false // The real cursor is drawn above the overlay.
+        config.captureResolution = .best
+        return config
+    }
+
+    private static func image(_ filter: SCContentFilter, _ config: SCStreamConfiguration) async throws -> CGImage {
+        try await withDeadline { finish in
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, error in
+                finish(result(image, error))
+            }
+        }
+    }
+
+    private static func result<T>(_ value: T?, _ error: (any Error)?) -> Result<T, any Error> {
+        if let value { return .success(value) }
+        return .failure(error ?? CaptureError.noResult)
+    }
+
+    /// Returns at the deadline even if the system never calls back; a late result is dropped.
+    private static func withDeadline<T>(
+        _ start: (@escaping (Result<T, any Error>) -> Void) -> Void
+    ) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            let once = Once()
+            let finish: (Result<T, any Error>) -> Void = { result in
+                if once.claim() { continuation.resume(with: result) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { finish(.failure(CaptureError.timedOut)) }
+            start(finish)
+        }
+    }
+}
+
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+    func claim() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if claimed { return false }
+        claimed = true
+        return true
+    }
+}

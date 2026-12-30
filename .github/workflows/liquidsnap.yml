@@ -1,0 +1,67 @@
+name: LiquidSnap
+
+on:
+  push:
+    paths: ["LiquidSnap/**", ".github/workflows/liquidsnap.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: liquidsnap-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: LiquidSnap
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions
+        run: sw_vers; xcodebuild -version; swift --version
+      - name: Unit tests
+        run: swift test
+      - name: Build
+        run: |
+          set -o pipefail
+          swift build -c release --product HandoffSpike 2>&1 | tee build.log
+          ! grep -E "warning:" build.log
+      - name: Which permissions the runner already has
+        continue-on-error: true
+        run: |
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+            "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture')"
+      - name: Open real apps
+        run: |
+          mkdir -p out
+          for i in $(seq 40); do echo "Line $i: text that should reflow, not stretch, when the window is resized."; done > /tmp/sample.txt
+          open -a TextEdit /tmp/sample.txt
+          open -a Terminal
+          open -a Safari /tmp/sample.txt || true
+          open -na "Google Chrome" --args --no-first-run --no-default-browser-check file:///tmp/sample.txt
+          brew install --cask visual-studio-code >/dev/null 2>&1 && open -a "Visual Studio Code" || echo "VS Code unavailable"
+          sleep 20
+          screencapture -x out/before.png || true
+      - name: End-to-end
+        run: |
+          # The screen recording is of this disposable machine's test windows, made by a system
+          # tool. The app itself never writes captures.
+          screencapture -v -V 150 -x out/run.mov & recorder=$!
+          sleep 2
+          set -o pipefail; status=0
+          perl -e 'alarm 240; exec @ARGV' "$(swift build -c release --show-bin-path)/HandoffSpike" \
+            --e2e TextEdit Safari Code Terminal "Google Chrome" 2>&1 | tee out/e2e.log || status=$?
+          kill -INT $recorder 2>/dev/null || true; wait $recorder || true
+          screencapture -x out/after.png || true
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e
+          path: |
+            LiquidSnap/out
+            LiquidSnap/build.log
