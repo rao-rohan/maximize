@@ -1,0 +1,17 @@
+name: LiquidSnap core
+
+on:
+  push:
+    paths: ["LiquidSnap/**", ".github/workflows/liquidsnap-core.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path LiquidSnap
