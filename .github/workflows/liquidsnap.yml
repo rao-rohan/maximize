@@ -47,31 +47,11 @@ jobs:
           # `open` can wait forever for an app that is slow to finish launching.
           limit 60 open -a TextEdit /tmp/Newsletter.txt > /dev/null 2>&1 &
           limit 60 open -a Terminal > /dev/null 2>&1 &
-          limit 60 open -na "Google Chrome" --args --user-data-dir=/tmp/chrome --no-first-run \
-            --no-default-browser-check --use-mock-keychain --app=file:///tmp/main.html > /dev/null 2>&1 &
-          sleep 25
-          # macOS asks once whether the shell may record the screen without the picker, even though
-          # the runner image already grants it Screen Recording. Answer it as a person would.
-          # This only ever runs on GitHub's disposable machines.
-          cat > /tmp/allow.scpt <<'EOF'
-          tell application "System Events"
-            repeat with p in (every process whose background only is true or name is "UserNotificationCenter")
-              try
-                repeat with w in windows of p
-                  if exists button "Allow" of w then
-                    log "allowed a prompt from " & (name of p)
-                    click button "Allow" of w
-                  end if
-                end repeat
-              end try
-            end repeat
-          end tell
-          EOF
-          (for i in $(seq 60); do perl -e 'alarm 15; exec @ARGV' osascript /tmp/allow.scpt; sleep 1; done > out/prompts.log 2>&1) &
-          for try in 1 2 3; do
-            perl -e 'alarm 20; exec @ARGV' screencapture -x out/before.png && break || echo "screencapture attempt $try timed out"
-          done
-          cat out/prompts.log
+          limit 60 open -a Safari /tmp/main.html > /dev/null 2>&1 &
+          limit 90 swift scripts/prepare-test-display.swift || true
+          sleep 12
+          limit 20 screencapture -x out/before.png || true
+
       - name: Demo, end to end
         timeout-minutes: 5
         run: |
@@ -82,13 +62,13 @@ jobs:
           screencapture -v -V 45 -x out/demo.mov & recorder=$!
           sleep 2
           status=0
-          perl -e 'alarm 90; exec @ARGV' "$bin" --drive "Google Chrome" TextEdit Terminal > out/drive.log 2>&1 || status=$?
+          perl -e 'alarm 90; exec @ARGV' "$bin" --drive Safari TextEdit Terminal > out/drive.log 2>&1 || status=$?
           cat out/drive.log; echo ---; cat out/app.log
           sleep 3
           echo "idle CPU: $(top -l 3 -s 1 -pid $app -stats cpu | tail -1)" | tee out/idle.log
           (sleep 25; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           perl -e 'alarm 20; exec @ARGV' screencapture -x out/after.png || true
-          cat out/prompts.log; ls -la out
+          ls -la out
           kill -0 $app || { echo "app crashed"; status=1; }
           kill $app || true
           exit $status
