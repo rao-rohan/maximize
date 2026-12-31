@@ -354,16 +354,19 @@ final class Coordinator {
         let clock = ContinuousClock(), started = clock.now
         await apply(goal, to: box, visible: visibleArea(stage))
         // An app that refused to shrink gets the room it needs: one refit, never a loop.
-        var refit = false
+        var refit = false, needed = box.minimums
         for (key, frame) in goal {
             guard let got = box.actual[key] else { continue }
-            var minimum = box.minimums[key] ?? .zero
-            if got.width > frame.width + 1 { minimum.width = got.width; refit = true }
-            if got.height > frame.height + 1 { minimum.height = got.height; refit = true }
-            box.minimums[key] = minimum
+            let over = CGSize(width: got.width - frame.width, height: got.height - frame.height)
+            if over.width > 1 { needed[key, default: .zero].width = got.width; refit = true }
+            if over.height > 1 { needed[key, default: .zero].height = got.height; refit = true }
+            // A small excess is an app rounding to whole characters, not its smallest size.
+            // Remembering that as a minimum would jam the divider.
+            if over.width > Self.largestStep { box.minimums[key, default: .zero].width = got.width }
+            if over.height > Self.largestStep { box.minimums[key, default: .zero].height = got.height }
         }
         if refit {
-            box.group = box.group.fitting(minimums: box.minimums, visible: visibleArea(stage))
+            box.group = box.group.fitting(minimums: needed, visible: visibleArea(stage))
             goal = box.group.frames
             await apply(goal, to: box, visible: visibleArea(stage))
         }
@@ -629,13 +632,16 @@ final class Coordinator {
         guard let stage = stages[box.displayID] else { return }
         clearDividers()
         log("collapse")
-        box.isCollapsed = true
+        defer { box.isCollapsed = true }
+        async let places = pills(for: box, stage: stage)
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               let shots = await capture(box.group.keys, region: stage.displayFrame, stage: stage) else {
+            _ = await places
+            box.isCollapsed = true
             await setMinimized(true, box); return
         }
         box.saved = shots.windows
-        let (icons, pills) = await pills(for: box, stage: stage)
+        let (icons, pills) = await places
         var motion = tuning
         motion.springResponse = 0.5; motion.springDamping = 0.95
         let actors = box.group.keys.enumerated().compactMap { i, key -> Actor? in
@@ -645,12 +651,14 @@ final class Coordinator {
         }
         collapse = Collapse(icons: icons)
         await stage.begin(background: shots.background, region: shots.region, actors: actors)
+        box.isCollapsed = true
         let started = ContinuousClock.now
         await setMinimized(true, box)
         await stage.settle()
         await wait(until: started.advanced(by: .milliseconds(900)))
         await stage.finish(duration: 0.2)
         collapse = nil
+        box.presence = 0 // Its windows are gone, so there is nothing to ease out around.
     }
 
     private func expand(_ box: Box) async {
@@ -675,8 +683,22 @@ final class Coordinator {
         await setMinimized(false, box)
         await stage.settle()
         await wait(until: started.advanced(by: .milliseconds(1000)))
+        await waitUntilOnScreen(box, deadline: started.advanced(by: .seconds(5)))
+        log("restored after \(ContinuousClock.now - started)")
         collapse = nil
         await stage.finish(duration: tuning.crossfade)
+    }
+
+    private static let largestStep: CGFloat = 40
+
+    /// Waits for the system to finish bringing every window of a box back. The Dock restores
+    /// windows one after another, so the last can take seconds on a slow Mac.
+    private func waitUntilOnScreen(_ box: Box, deadline: ContinuousClock.Instant) async {
+        while ContinuousClock.now < deadline {
+            let shown = ListedWindow.current().filter { box.actual[$0.key]?.size == $0.frame.size }.map(\.key)
+            if Set(shown).isSuperset(of: box.group.keys) { return }
+            await wait(until: .now.advanced(by: .milliseconds(50)))
+        }
     }
 
     private func wait(until time: ContinuousClock.Instant) async { try? await Task.sleep(until: time, clock: .continuous) }

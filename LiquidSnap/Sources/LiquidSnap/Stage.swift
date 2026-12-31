@@ -8,7 +8,7 @@ import SnapCore
 final class Actor {
     let key: WindowKey
     let host = CALayer(), shadow = CALayer()
-    private let stretched = CALayer(), pinned = CALayer(), resized = CALayer()
+    private let pinned = CALayer(), resized = CALayer()
     private let originalSize: CGSize
     private var resizedSize = CGSize.zero
     private var reveal: Double?
@@ -27,13 +27,31 @@ final class Actor {
         self.radius = Spring(value: radius.0, target: radius.1, response: tuning.springResponse, damping: 1)
         host.masksToBounds = true
         host.cornerCurve = .continuous
-        stretched.contents = image
+        // Fills the part a growing window adds until its new content is captured.
+        host.backgroundColor = Self.commonColor(in: image)
         pinned.contents = image
         resized.opacity = 0
         shadow.shadowOpacity = 0.35
         shadow.shadowRadius = 18
         shadow.shadowOffset = CGSize(width: 0, height: -10)
-        [stretched, pinned, resized].forEach(host.addSublayer)
+        [pinned, resized].forEach(host.addSublayer)
+    }
+
+    /// The most common colour in the lower half of a window: its page or background.
+    private static func commonColor(in image: CGImage) -> CGColor? {
+        let n = 24
+        var pixels = [UInt32](repeating: 0, count: n * n)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .none
+            context.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n * 2)) // The top half falls outside.
+            return true
+        }
+        guard drawn, let pixel = Dictionary(grouping: pixels, by: { $0 }).max(by: { $0.value.count < $1.value.count })?.key else { return nil }
+        func part(_ shift: UInt32) -> CGFloat { CGFloat((pixel >> shift) & 0xFF) / 255 }
+        return CGColor(srgbRed: part(0), green: part(8), blue: part(16), alpha: part(24))
     }
 
     var isSettled: Bool { delay <= 0 && spring.isSettled && reveal == nil }
@@ -68,9 +86,7 @@ final class Actor {
             let k = max(r.width / originalSize.width, r.height / originalSize.height)
             let s = CGSize(width: originalSize.width * k, height: originalSize.height * k)
             pinned.frame = CGRect(x: (r.width - s.width) / 2, y: (r.height - s.height) / 2, width: s.width, height: s.height)
-            stretched.isHidden = true
         } else {
-            stretched.frame = CGRect(origin: .zero, size: r.size)
             pin(pinned, originalSize)
         }
         pin(resized, resizedSize)
@@ -81,7 +97,7 @@ final class Actor {
 /// something moves, and leaves the screen when there is nothing to draw.
 @MainActor
 final class Stage: NSObject {
-    static let maximumTransition = 4.0
+    static let maximumTransition = 7.0
     private static let signposter = OSSignposter(subsystem: "dev.liquidsnap.app", category: "Stage")
 
     let displayID: CGDirectDisplayID
