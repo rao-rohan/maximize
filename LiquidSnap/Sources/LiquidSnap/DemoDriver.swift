@@ -45,8 +45,8 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         let main = found[0], second = found[1], third = found[2]
         let w = area.width, h = area.height
         await place(main, CGRect(x: area.minX + 0.04 * w, y: area.minY + 0.07 * h, width: 0.42 * w, height: 0.72 * h))
-        await place(third, CGRect(x: area.minX + 0.68 * w, y: area.minY + 0.58 * h, width: 0.28 * w, height: 0.36 * h))
-        await place(second, CGRect(x: area.minX + 0.62 * w, y: area.minY + 0.12 * h, width: 0.30 * w, height: 0.42 * h))
+        await place(third, CGRect(x: area.minX + 0.68 * w, y: area.minY + 0.60 * h, width: 0.28 * w, height: 0.34 * h))
+        await place(second, CGRect(x: area.minX + 0.62 * w, y: area.minY + 0.10 * h, width: 0.30 * w, height: 0.30 * h))
         await pause(800)
         guard let mainStart = frame(main), let secondStart = frame(second), let thirdStart = frame(third) else { check(false, "windows are listed"); return }
 
