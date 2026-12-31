@@ -367,6 +367,15 @@ final class Coordinator {
         }
     }
 
+    /// Runs now, or once the animation under way is over, for what mustn't get lost.
+    private func whenFree(_ work: @escaping @MainActor () -> Void) {
+        guard busy else { work(); return }
+        Task { @MainActor [weak self] in
+            for _ in 0..<200 where self?.busy == true { try? await Task.sleep(for: .milliseconds(50)) }
+            if self?.busy == false { work() }
+        }
+    }
+
     // MARK: Snapping
 
     private func snap(_ drag: Drag, to candidate: SnapCandidate, targetFrame: CGRect, stage: Stage) async {
@@ -596,7 +605,7 @@ final class Coordinator {
         switch event {
         case .closed:
             windows[key] = nil
-            perform { [self] in await detach(key, from: box) }
+            whenFree { [self] in if box.group.contains(key) { perform { [self] in await detach(key, from: box) } } }
         case .minimized: refreshSoon()
         case .restored:
             guard box.isCollapsed, !busy else { return }
@@ -791,9 +800,9 @@ final class Coordinator {
         guard on != nil || pill.isOpen || pillDwell.deadline != nil else { return }
         let inside = pill.isOpen && pill.region.contains(p)
         switch pillDwell.update(on: on?.group.keys.first, inside: inside, at: ProcessInfo.processInfo.systemUptime) {
-        case .open: if let on { showPill(on, at: p) }
-        case .close: if !pill.isPersistent { closePill() }
-        case nil: break
+        case .open: if let on, !(pill.isPersistent && pillBox === on) { showPill(on, at: p) }
+        case .close: if !pill.isPersistent { closePill(); updatePersistentPill() }
+        case nil: if pill.isPersistent, pill.showsLayouts, !inside, on == nil { closePill(); updatePersistentPill() }
         }
         pillTimer?.cancel()
         guard let deadline = pillDwell.deadline else { return }
@@ -898,6 +907,7 @@ final class Coordinator {
         if frames[box.frameID] != nil {
             menu.addItem(ActionItem(String(localized: "Always Show the Name"), on: preferences.frameName == .always) { [weak self] in
                 guard let self else { return }
+                self.closePill() // Or the one opened by pointing would stand in for it.
                 self.onNameDisplay(self.preferences.frameName == .always ? .hover : .always)
             })
         }
@@ -994,7 +1004,8 @@ final class Coordinator {
         perform { [self] in await collapse(box) }
     }
 
-    func restoreCollapsed() {
+    func restoreCollapsed() { whenFree { [weak self] in self?.restoreNow() } }
+    private func restoreNow() {
         guard let box = boxes.last(where: { $0.isCollapsed }) else { return }
         perform { [self] in await expand(box) }
     }

@@ -15,6 +15,7 @@ final class GroupPill {
     private(set) var region = CGRect.null
     var isOpen: Bool { panel != nil }
     var isPersistent = false
+    var showsLayouts: Bool { !tiles.isEmpty }
     private var space: ScreenSpace { ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0) }
 
     /// - Parameter p: the point on the glass, in global points.

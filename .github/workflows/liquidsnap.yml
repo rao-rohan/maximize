@@ -74,7 +74,7 @@ jobs:
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
           LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 > out/app.log 2>&1 & app=$!
           sleep 4
-          screencapture -v -V 95 -x out/demo.mov & recorder=$!
+          screencapture -v -V 110 -x out/demo.mov & recorder=$!
           sleep 2
           status=0
           perl -e 'alarm 150; exec @ARGV' "$bin" --drive Finder TextEdit Terminal > out/drive.log 2>&1 || status=$?

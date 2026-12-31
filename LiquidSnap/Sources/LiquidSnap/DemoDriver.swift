@@ -119,7 +119,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await press()
             await pause(40)
             await release()
-            await pause(3200)
+            await pause(2200)
+            for _ in 0..<80 { if [main, second, third].allSatisfy({ frame($0) == nil }) { break }; await pause(100) }
+            await pause(1000)
             check([main, second, third].allSatisfy { frame($0) == nil }, "all three windows are minimized")
         } else { check(false, "main has a minimize button") }
 
@@ -132,7 +134,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         // The Dock brings windows back one at a time, which takes over 4 s on a slow Mac.
         let asked = clock.now
         func restored() -> Bool { frame(main) == m4 && frame(second) == s4 && frame(third) == t4 }
-        while !restored(), clock.now - asked < .seconds(10) { await pause(100) }
+        while !restored(), clock.now - asked < .seconds(15) { await pause(100) }
         check(restored(), "restore returns every window to its place")
         await pause(1500)
         check(restored(), "and they stay there")
@@ -526,7 +528,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await AXQueues.run(pid: finder) { third.setMinimized(false) }
             await pause(1200)
             _ = await choose("Columns")
-            await place(third, CGRect(x: 1100, y: 640, width: 560, height: 300))
+            await place(third, CGRect(x: 1000, y: 560, width: 760, height: 360))
             await AXQueues.run(pid: finder) { third.raise() }
             NSRunningApplication(processIdentifier: finder)?.activate()
             await pause(800)
@@ -771,15 +773,18 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 await type("Winter"); await key(36)
                 await pause(900)
                 let made = root.appendingPathComponent("Clients/Winter")
+                for _ in 0..<30 { if fm.fileExists(atPath: made.path) { break }; await hover(150) }
                 check(fm.fileExists(atPath: made.path), "resting on New Folder and typing a name makes one")
-                if await steer("Winter", settle: 300) {
+                // It comes up under the file, so let go right there.
+                do {
+                    await hover(900)
                     option = true
                     await hover(500)
                     await release()
-                    await pause(1200)
+                    await pause(1500)
                     option = false; letGoOfModifiers()
                     check(fm.fileExists(atPath: made.appendingPathComponent("Invoice 12.pdf").path) && fm.fileExists(atPath: root.appendingPathComponent("Invoice 12.pdf").path), "with Option held the file is copied")
-                } else { await release() }
+                }
             } else { await release(); check(false, "New Folder is offered: \(await elements(kAXStaticTextRole).map(\.label))") }
             await pause(6500)
         }

@@ -36,6 +36,8 @@ final class FolderColumns {
         let view: ColumnView
         var rows: [Row] = []
         var isSearch = false
+        /// The folder just made here. Until the file moves off New Folder, letting go puts it in this one.
+        var made: URL?
         init(folder: URL, drop: Drop, view: ColumnView) { self.folder = folder; self.drop = drop; self.view = view }
     }
 
@@ -209,6 +211,17 @@ final class FolderColumns {
         panel.pointer(at: Pointer.location, space)
     }
 
+    /// Makes room for one more row, downwards if it can.
+    private func grow(_ column: Column) {
+        guard let panel, let screen = panel.screen ?? NSScreen.main else { return }
+        let area = space.flip(screen.visibleFrame)
+        var r = global(column.drop.goal)
+        r.size.height = max(r.height, min(area.height - 20, CGFloat(column.rows.count) * Self.rowHeight + 80, 440))
+        r.origin.y = max(area.minY + 8, min(r.minY, area.maxY - 8 - r.height))
+        column.drop.resize(to: panel.local(r, space))
+        panel.wake()
+    }
+
     private func cut(to count: Int) {
         guard let panel, columns.count > count else { return }
         for c in columns[count...] {
@@ -268,9 +281,10 @@ final class FolderColumns {
         let target: Target?
         switch spot {
         case .row(let i): target = .row(level, column.rows[i].url)
-        case .footer: target = .newFolder(level)
+        case .footer: target = column.made == nil ? .newFolder(level) : nil
         case .none: target = nil
         }
+        if spot != .footer { column.made = nil }
         guard naming == nil || target != .newFolder(level) else { return }
         // Called again and again while the pointer is over the column, even when it is still.
         guard case .open(let t)? = steer.update(on: target, at: ProcessInfo.processInfo.systemUptime) else { return }
@@ -296,6 +310,7 @@ final class FolderColumns {
     private func put(_ spot: ColumnView.Spot, _ column: Column, copy: Bool) {
         var folder = column.folder
         if case .row(let i) = spot { folder = column.rows[i].url }
+        else if spot == .footer, let made = column.made { folder = made }
         else if column.isSearch { return }
         place(in: folder, copy: copy)
     }
@@ -331,9 +346,13 @@ final class FolderColumns {
                 guard !name.isEmpty, !name.contains("/") else { return true }
                 let url = FileWork.free(name, in: columns[level].folder)
                 guard (try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)) != nil else { NSSound.beep(); return true }
-                columns[level].rows = contents(columns[level].folder)
-                columns[level].view.show(columns[level].rows, empty: "")
-                add(url, after: level, from: rowFrame(columns[level], url))
+                // At the end, so that it comes up under the held file, ready for it.
+                let column = columns[level]
+                column.rows.append(Row(url: url.standardizedFileURL, name: name, isFolder: true, lit: true))
+                column.made = url.standardizedFileURL
+                grow(column)
+                column.view.show(column.rows, empty: "", toEnd: true)
+                add(url.standardizedFileURL, after: level, from: rowFrame(column, url.standardizedFileURL))
                 return true
             default: return false // The text field takes it.
             }
@@ -498,6 +517,8 @@ final class ColumnView: NSView, NSDraggingSource {
         empty.frame = CGRect(x: 16, y: size.height - 56, width: size.width - 32, height: 17)
         empty.font = .systemFont(ofSize: 12); empty.textColor = .tertiaryLabelColor
         [head, scroll, empty].forEach(addSubview)
+        // The column can grow by a row.
+        autoresizingMask = [.width, .height]; head.autoresizingMask = .minYMargin; empty.autoresizingMask = .minYMargin; scroll.autoresizingMask = .height
         if let footer {
             footer.font = .systemFont(ofSize: 12); footer.textColor = .secondaryLabelColor
             footer.frame = CGRect(x: 16, y: 10, width: size.width - 32, height: 17)
@@ -507,7 +528,7 @@ final class ColumnView: NSView, NSDraggingSource {
     }
     required init?(coder: NSCoder) { nil }
 
-    func show(_ new: [FolderColumns.Row], empty text: String) {
+    func show(_ new: [FolderColumns.Row], empty text: String, toEnd: Bool = false) {
         rows.forEach { $0.removeFromSuperview() }
         rows = new.map { RowView($0, look: look) }
         list.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(scroll.bounds.height, CGFloat(rows.count) * Self.rowHeight))
@@ -517,7 +538,7 @@ final class ColumnView: NSView, NSDraggingSource {
             list.addSubview(r)
         }
         empty.stringValue = text; empty.isHidden = !rows.isEmpty
-        list.scroll(.zero)
+        list.scroll(CGPoint(x: 0, y: toEnd ? max(0, list.frame.height - scroll.bounds.height) : 0))
         paint()
     }
 
