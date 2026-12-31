@@ -308,7 +308,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: cursor, mouseButton: .right)
             e?.flags = []
             e?.post(tap: .cghidEventTap)
-            await pause(80)
+            await pause(20)
         }
     }
 
@@ -574,7 +574,15 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             return true
         }
         func steer(_ name: String, settle: Int = 900) async -> Bool {
-            guard let r = await buttonNamed(name) else { check(false, "\(name) is offered: \(await buttons().map(\.label))"); return false }
+            // Aim where the row comes to rest, as a person would.
+            var r = await buttonNamed(name)
+            for _ in 0..<15 {
+                await hover(150)
+                let now = await buttonNamed(name)
+                if let now, now == r { break }
+                r = now
+            }
+            guard let r else { check(false, "\(name) is offered: \(await buttons().map(\.label))"); return false }
             await drag(by: CGPoint(x: r.midX - cursor.x, y: r.midY - cursor.y), seconds: 0.5)
             await hover(settle)
             return true
@@ -631,7 +639,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await press(); await pause(150)
             await drag(by: CGPoint(x: folder.midX - f.midX, y: folder.midY - f.midY), seconds: 1)
             await hover(2200)
-            if await steer("Bills", settle: 400) {
+            if await steer("Bills", settle: 2200) {
                 await release()
                 await pause(1800)
                 check(fm.fileExists(atPath: inbox.appendingPathComponent("Invoice 12.pdf").path), "a folder in the Dock opens in columns and takes the file")

@@ -638,12 +638,20 @@ final class Coordinator {
     }
 
     private func wakeAll() { stages.values.forEach { $0.wake() } }
-    private func clearDividers() { dividers.forEach { $0.orderOut(nil) }; dividers = [] }
+    private func clearDividers() { dividers.forEach { $0.orderOut(nil) }; dividers = []; dividersFor = [] }
+
+    /// What the strips over the glass were made for. Replacing one that is being clicked would close
+    /// its menu, or lose half of a double-click.
+    private struct DividerPlace: Equatable { let box: ObjectIdentifier; let display: CGDirectDisplayID; let frames: [WindowKey: CGRect] }
+    private var dividersFor: [DividerPlace] = []
 
     private func updateDividers() {
         guard dividerDrag == nil else { return }
+        let places = isEnabled ? boxes.filter(\.isVisible).map { DividerPlace(box: ObjectIdentifier($0), display: $0.displayID, frames: $0.group.frames) } : []
+        guard places != dividersFor || dividers.isEmpty else { return }
         clearDividers()
         guard isEnabled else { return }
+        dividersFor = places
         for box in boxes where box.isVisible {
             for (divider, rect) in box.group.dividers {
                 var vertical = false
@@ -861,6 +869,7 @@ final class Coordinator {
     }
 
     private func menu(for box: Box) -> NSMenu {
+        log("menu on the glass")
         let menu = NSMenu()
         if let saved = frames[box.frameID] {
             menu.addItem(ActionItem(String(localized: "Update “\(saved.name)”")) { [weak self] in self?.save(box, id: saved.id, name: saved.name) })

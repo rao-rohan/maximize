@@ -152,11 +152,14 @@ final class EdgeShelf {
         let name = url.lastPathComponent
         Task { @MainActor [weak self] in
             let parts = await Task.detached(priority: .utility) { (try? PhotoEdits.load(url)).map(PhotoEdits.parts) ?? [] }.value
-            for part in parts { // Each can be searched as soon as it has been read.
-                let text = await Task.detached(priority: .utility) { PhotoEdits.words(in: part) }.value
+            // A quick look first: reading carefully can take half a minute on an old Mac. Each part
+            // can be searched as soon as it has been read.
+            for (part, quickly) in parts.map({ ($0, true) }) + parts.map({ ($0, false) }) {
+                let text = await Task.detached(priority: quickly ? .userInitiated : .utility) { PhotoEdits.words(in: part, quickly: quickly) }.value
                 guard let self else { return }
                 words[name, default: ""] += text + " "
                 if view?.query.isEmpty == false { refresh() }
+                if quickly, part === parts.last { Log.note("quick look: \(words[name]?.split(separator: " ").count ?? -1) words") }
             }
             guard let self else { return }
             Log.note("words read in a picture: \(words[name]?.split(separator: " ").count ?? -1)")

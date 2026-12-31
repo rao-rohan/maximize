@@ -152,9 +152,9 @@ enum PhotoEdits {
         }
     }
 
-    static func words(in image: CGImage) -> String {
+    static func words(in image: CGImage, quickly: Bool = false) -> String {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
+        request.recognitionLevel = quickly ? .fast : .accurate
         request.minimumTextHeight = 0.006
         try? VNImageRequestHandler(cgImage: image).perform([request])
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
