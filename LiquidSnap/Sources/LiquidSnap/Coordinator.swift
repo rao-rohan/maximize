@@ -39,10 +39,8 @@ final class Coordinator {
         /// Whether a quick pull freed the window from its group. Nil until that is clear.
         var freed: Bool?
         var pull = PullDetector()
-        let grabbed: CGPoint
         var preparing: (target: WindowKey, task: Task<Shots?, Never>)?
-        init(_ window: ListedWindow, stages: [CGDirectDisplayID: Stage], option: Bool, tuning: Tuning, grabbed: CGPoint) {
-            self.grabbed = grabbed
+        init(_ window: ListedWindow, stages: [CGDirectDisplayID: Stage], option: Bool, tuning: Tuning) {
             self.window = window; displays = stages; frame = window.frame; self.option = option
             engine = SnapEngine(bridgeDistance: tuning.bridgeDistance)
         }
@@ -237,7 +235,7 @@ final class Coordinator {
         case .leftMouseDown:
             let point = space.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
             drag = ListedWindow.current().first { $0.frame.contains(point) }
-                .map { Drag($0, stages: stages, option: option, tuning: tuning, grabbed: point) }
+                .map { Drag($0, stages: stages, option: option, tuning: tuning) }
         case .leftMouseDragged:
             drag?.option = option
             // While a bridge shows, every frame already reads the window list. Reading it is the
@@ -305,10 +303,7 @@ final class Coordinator {
         guard let freed = drag.freed else { return }
         if freed { box.isVisible = false; followed = nil; stage.wake(); return }
         followed = box
-        // Follow the pointer, not the dragged window: macOS makes window edges stick to each
-        // other, so a window that waits for the dragged one would hold it back.
-        let p = Pointer.location, by = CGPoint(x: p.x - drag.grabbed.x, y: p.y - drag.grabbed.y)
-        for (key, r) in box.group.frames where key != drag.window.key { moveLive(key, to: r.offsetBy(dx: by.x, dy: by.y), sizeToo: false) }
+        for (key, r) in box.group.frames where key != drag.window.key { moveLive(key, to: r.offsetBy(dx: d.x, dy: d.y), sizeToo: false) }
         stage.wake()
     }
 

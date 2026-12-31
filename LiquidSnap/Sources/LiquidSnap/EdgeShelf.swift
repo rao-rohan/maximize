@@ -234,7 +234,9 @@ final class EdgeShelf {
         closePeek()
         clearOld()
         let area = space.flip(screen.visibleFrame), whole = space.flip(screen.frame)
-        let size = CGSize(width: 312, height: min(720, area.height - 40))
+        let shown = Shelf.sections(items(), kept: kept, now: Date())
+        let needed = shown.reduce(CGFloat(0)) { $0 + 36 + CGFloat(($1.items.count + 1) / 2) * 118 } + 62 + (frames?.frames.isEmpty == false && preferences.framesAtEdge ? 72 : 0)
+        let size = CGSize(width: 312, height: max(220, min(needed, 720, area.height - 40)))
         let y = max(area.minY + 12, min(p.y - size.height / 2, area.maxY - size.height - 12))
         let r = CGRect(x: isLeft ? whole.minX + 10 : whole.maxX - 10 - size.width, y: y, width: size.width, height: size.height)
         let start = CGRect(x: isLeft ? whole.minX - 12 : whole.maxX - 4, y: p.y - 60, width: 16, height: 120)
@@ -383,5 +385,6 @@ final class DragPicture: NSView, NSDraggingSource {
         beginDraggingSession(with: [item], event: event, source: self)
     }
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { context == .outsideApplication ? [.copy, .move, .generic] : .copy }
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) { (window as? MorphPanel)?.dragMoved(to: screenPoint) }
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) { onDone() }
 }

@@ -7,6 +7,8 @@ import SnapCore
 final class Pointer {
     var onMove: (CGPoint) -> Void = { _ in }
     var onPress: (CGPoint) -> Void = { _ in }
+    var onDrag: (CGPoint) -> Void = { _ in }
+    var onRelease: () -> Void = {}
     var onDoubleTap: (CGPoint) -> Void = { _ in }
     private var tap = DoubleTap()
     private var monitors: [Any] = []
@@ -16,7 +18,7 @@ final class Pointer {
     }
 
     func start() {
-        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .flagsChanged, .keyDown]
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp, .leftMouseDown, .rightMouseDown, .flagsChanged, .keyDown]
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         } as Any)
@@ -29,6 +31,8 @@ final class Pointer {
     private func handle(_ event: NSEvent) {
         switch event.type {
         case .mouseMoved: onMove(Self.location)
+        case .leftMouseDragged: onDrag(Self.location)
+        case .leftMouseUp: onRelease()
         case .leftMouseDown, .rightMouseDown: tap.cancel(); onPress(Self.location)
         case .keyDown: tap.cancel()
         case .flagsChanged:

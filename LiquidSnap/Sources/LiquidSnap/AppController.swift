@@ -13,12 +13,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pointer = Pointer()
     private let dockPicker = DockPicker()
     private let shelf = EdgeShelf()
+    private let folders = FolderColumns()
     private var preferences = Preferences(saved: UserDefaults.standard.data(forKey: "preferences")) {
         didSet {
             UserDefaults.standard.set(preferences.encoded(), forKey: "preferences")
             dockPicker.preferences = preferences
             coordinator.preferences = preferences
             shelf.preferences = preferences
+            folders.preferences = preferences
         }
     }
 
@@ -60,6 +62,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if UserDefaults.standard.bool(forKey: "catchScreenshots") { preferences.catchScreenshots = true }
         dockPicker.preferences = preferences
         coordinator.preferences = preferences
+        folders.preferences = preferences
         shelf.preferences = preferences
         shelf.frames = coordinator.frames
         shelf.openFrame = { [weak self] in self?.coordinator.open($0) }
@@ -69,14 +72,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.dockPicker.pointerMoved($0)
             self?.coordinator.pointerMoved($0)
             self?.shelf.pointerMoved($0)
+            self?.folders.pointerMoved($0)
             Note.pointerMoved($0)
         }
-        pointer.onPress = { [weak self] in self?.dockPicker.pressed($0); self?.shelf.pressed($0) }
+        pointer.onPress = { [weak self] in self?.dockPicker.pressed($0); self?.shelf.pressed($0); self?.folders.pressed($0) }
+        pointer.onDrag = { [weak self] in self?.folders.dragged($0) }
+        pointer.onRelease = { [weak self] in self?.folders.released() }
         pointer.onDoubleTap = { [weak self] p in
             Task { @MainActor in
                 guard let self else { return }
                 if self.shelf.openNow(at: p) { return }
-                _ = await self.dockPicker.openNow(at: p)
+                if await self.dockPicker.openNow(at: p) { return }
+                guard let hit = await AXQueues.run(pid: -1, { FinderItem.url(at: p) }) else { return }
+                if FinderItem.isFolder(hit.url) { if self.preferences.takeFilesOut { self.folders.browse(hit.url, at: p, over: hit.frame) } }
             }
         }
         pointer.start()

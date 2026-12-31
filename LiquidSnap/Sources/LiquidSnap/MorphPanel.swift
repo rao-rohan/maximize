@@ -128,6 +128,13 @@ final class MorphPanel: NSPanel {
         ignoresMouseEvents = isClosing || !drops.contains { $0.goal.contains(p) || $0.frame.contains(p) }
     }
 
+    /// A drag that began in this panel. Mouse-moved events stop during one, so the panel has to
+    /// step aside here or it would swallow the drop.
+    func dragMoved(to p: CGPoint) {
+        let q = CGPoint(x: p.x - frame.minX, y: p.y - frame.minY)
+        ignoresMouseEvents = isClosing || !drops.contains { $0.goal.contains(q) }
+    }
+
     func wake() {
         guard link == nil else { return }
         last = nil

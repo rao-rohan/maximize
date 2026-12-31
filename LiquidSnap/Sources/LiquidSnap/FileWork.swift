@@ -1,0 +1,102 @@
+import AppKit
+import SnapCore
+
+/// Moves and copies files, never over an existing one, and offers to undo it.
+@MainActor
+enum FileWork {
+    struct Step: Sendable { let from: URL; let to: URL; let copied: Bool }
+
+    nonisolated static func free(_ name: String, in folder: URL) -> URL {
+        folder.appendingPathComponent(FileNames.free(name) { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) })
+    }
+
+    nonisolated static func place(_ files: [URL], in folder: URL, copy: Bool) -> (steps: [Step], failed: Int) {
+        var steps: [Step] = [], failed = 0
+        let fm = FileManager.default
+        for file in files {
+            // Already there: nothing to do.
+            if !copy, file.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL { continue }
+            // A folder can't go inside itself.
+            if (folder.standardizedFileURL.path + "/").hasPrefix(file.standardizedFileURL.path + "/") { failed += 1; continue }
+            let to = free(file.lastPathComponent, in: folder)
+            do {
+                if copy { try fm.copyItem(at: file, to: to) } else { try fm.moveItem(at: file, to: to) }
+                steps.append(Step(from: file, to: to, copied: copy))
+            } catch { failed += 1 }
+        }
+        return (steps, failed)
+    }
+
+    static func undo(_ steps: [Step]) {
+        Task.detached {
+            for s in steps.reversed() {
+                if s.copied { try? FileManager.default.trashItem(at: s.to, resultingItemURL: nil) }
+                else if !FileManager.default.fileExists(atPath: s.from.path) { try? FileManager.default.moveItem(at: s.to, to: s.from) }
+            }
+        }
+    }
+
+    static func placeAndTell(_ files: [URL], in folder: URL, copy: Bool, look: Look) async {
+        let result = await Task.detached { place(files, in: folder, copy: copy) }.value
+        let name = FileManager.default.displayName(atPath: folder.path)
+        guard let first = result.steps.first else {
+            if result.failed > 0 { Note.show(String(localized: "Couldn’t put it in “\(name)”"), look: look) }
+            return
+        }
+        let what = result.steps.count == 1 ? "“\(first.to.lastPathComponent)”" : String(localized: "\(result.steps.count) items")
+        let text = copy ? String(localized: "Copied \(what) to “\(name)”") : String(localized: "Moved \(what) to “\(name)”")
+        Note.show(text, look: look, actions: [
+            (String(localized: "Undo"), { undo(result.steps) }),
+            (String(localized: "Show in Finder"), { NSWorkspace.shared.activateFileViewerSelecting(result.steps.map(\.to)) }),
+        ], seconds: 7)
+    }
+}
+
+/// What Finder or the Dock shows at a point, through Accessibility.
+enum FinderItem {
+    /// Blocks on the app under the pointer, so call it on an AX queue.
+    static func url(at p: CGPoint) -> (url: URL, frame: CGRect)? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, AXWindow.messagingTimeout)
+        var found: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &found) == .success, var e = found else { return nil }
+        var pid: pid_t = 0
+        AXUIElementGetPid(e, &pid)
+        guard let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, ["com.apple.finder", "com.apple.dock"].contains(id) else { return nil }
+        let start = e
+        for _ in 0..<4 {
+            AXUIElementSetMessagingTimeout(e, AXWindow.messagingTimeout)
+            let role = (try? AXWindow.copy(e, kAXRoleAttribute)) as? String
+            if role == kAXWindowRole || role == kAXScrollAreaRole || role == kAXListRole || role == kAXOutlineRole { break }
+            if let hit = link(e) { return hit }
+            if role == kAXRowRole { // List view: the name's cell has the address.
+                for cell in children(e) { for inner in [cell] + children(cell) { if let hit = link(inner) { return (hit.url, (try? AXWindow.frame(of: e)) ?? hit.frame) } } }
+            }
+            guard let up = try? AXWindow.copy(e, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
+            e = up as! AXUIElement
+        }
+        // The sidebar shows only names.
+        guard let name = (try? AXWindow.copy(start, kAXValueAttribute)) as? String ?? (try? AXWindow.copy(start, kAXTitleAttribute)) as? String,
+              let frame = try? AXWindow.frame(of: start), let place = place(named: name) else { return nil }
+        return (place, frame)
+    }
+
+    private static func children(_ e: AXUIElement) -> [AXUIElement] { (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] }
+    private static func link(_ e: AXUIElement) -> (url: URL, frame: CGRect)? {
+        // Finder gives a file by ID; the path is needed to compare and show it.
+        guard let raw = (try? AXWindow.copy(e, kAXURLAttribute)) as? URL, raw.isFileURL, let frame = try? AXWindow.frame(of: e) else { return nil }
+        return ((raw as NSURL).filePathURL?.standardizedFileURL ?? raw.standardizedFileURL, frame)
+    }
+
+    private static func place(named name: String) -> URL? {
+        let fm = FileManager.default, home = fm.homeDirectoryForCurrentUser
+        let common = ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"].map { home.appendingPathComponent($0) }
+        let volumes = fm.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: .skipHiddenVolumes) ?? []
+        return ([home, URL(fileURLWithPath: "/Applications")] + common + volumes).first { $0.lastPathComponent == name || fm.displayName(atPath: $0.path) == name }
+    }
+
+    static func isFolder(_ url: URL) -> Bool {
+        let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        return v?.isDirectory == true && v?.isPackage != true
+    }
+}

@@ -22,6 +22,12 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var peek = true
     public var skipThumbnail = false
     public var framesAtEdge = true
+    public var dropIntoFolders = true
+    public var folderDelay = 0.5
+    public var rememberPlaces = true
+    public var sameKindFirst = false
+    public var newFolders = true
+    public var takeFilesOut = true
     /// 0 keeps everything.
     public var trashAfterDays = 0
 

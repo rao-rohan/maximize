@@ -134,14 +134,14 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         func now() -> [CGRect] { [main, second, third].map { frame($0) ?? .null } }
         let before = now()
         await grab(second)
-        await drag(by: CGPoint(x: 60, y: 40), seconds: 0.9)
+        await drag(by: CGPoint(x: 60, y: 110), seconds: 1.2)
         let during = now()
-        check(abs(during[0].minX - before[0].minX - 60) <= 25 && abs(during[0].minY - before[0].minY - 40) <= 25,
+        check(abs(during[0].minX - before[0].minX - 60) <= 25 && abs(during[0].minY - before[0].minY - 110) <= 30,
               "the others follow while one is dragged: \(before[0].origin) to \(during[0].origin)")
         await release()
         await pause(1500)
         let moved = now()
-        check(zip(before, moved).allSatisfy { abs($1.minX - $0.minX - 60) <= 2 && abs($1.minY - $0.minY - 40) <= 2 && $0.size == $1.size },
+        check(zip(before, moved).allSatisfy { abs($1.minX - $0.minX - 60) <= 2 && abs($1.minY - $0.minY - 110) <= 2 && $0.size == $1.size },
               "the whole group moved by the same amount: \(moved)")
 
         await move(to: CGPoint(x: moved[1].maxX + 5, y: moved[1].midY), seconds: 0.4)
@@ -285,65 +285,110 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     private func files() async {
         _ = started
-        await probe()
+        await folders()
         await shelf()
     }
 
     private func buttonNamed(_ prefix: String) async -> CGRect? { await buttons().first { $0.label.hasPrefix(prefix) }?.frame }
 
-    /// Prints what other apps expose, to build against facts instead of guesses.
-    private func probe() async {
-        func describe(_ e: AXUIElement) -> String {
-            var names: CFArray?
-            AXUIElementCopyAttributeNames(e, &names)
-            return (names as? [String] ?? []).filter { !["AXChildren", "AXParent", "AXWindow", "AXTopLevelUIElement", "AXChildrenInNavigationOrder"].contains($0) }.map { n in
-                "\(n)=\((try? AXWindow.copy(e, n)).map { String(describing: $0).replacingOccurrences(of: "\n", with: " ").prefix(90) } ?? "-")"
-            }.joined(separator: "; ")
+    /// Drags a file through nested folders, then takes it out again.
+    private func folders() async {
+        let fm = FileManager.default, root = home.appendingPathComponent("Documents/Demo")
+        try? fm.removeItem(at: root)
+        for path in ["Clients/Juniper Studio/2026", "Clients/Maple", "Clients/Orchard", "Photos"] {
+            try? fm.createDirectory(at: root.appendingPathComponent(path), withIntermediateDirectories: true)
         }
-        func chain(_ p: CGPoint, _ what: String) {
-            var found: AXUIElement?
-            AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &found)
-            var e = found, depth = 0
-            while let now = e, depth < 4 {
-                say("probe \(what) [\(depth)] \(describe(now))")
-                let up = try? AXWindow.copy(now, kAXParentAttribute)
-                e = up.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
-                depth += 1
+        for name in ["Invoice 12.pdf", "Invoice 13.pdf"] { try? Data("%PDF-1.4".utf8).write(to: root.appendingPathComponent(name)) }
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = [root.path]
+        try? open.run()
+        await pause(3000)
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier,
+              let w = await AXQueues.run(pid: finder, { AXWindow.windows(pid: finder, appName: "Finder").first { $0.title == "Demo" } }) else { check(false, "test setup: the Demo window"); return }
+        await place(w, CGRect(x: 200, y: 160, width: 720, height: 420))
+        await pause(800)
+        func icon(_ name: String) async -> CGRect? {
+            await AXQueues.run(pid: finder) {
+                func walk(_ e: AXUIElement, _ depth: Int) -> CGRect? {
+                    if (try? AXWindow.copy(e, "AXFilename")) as? String == name, let f = try? AXWindow.frame(of: e) { return f }
+                    guard depth < 12 else { return nil }
+                    for c in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] { if let f = walk(c, depth + 1) { return f } }
+                    return nil
+                }
+                return walk(w.element, 0)
             }
         }
-        let screen = NSScreen.screens[0].frame
-        for x in stride(from: screen.width - 20, to: screen.width - 330, by: -30) {
-            var found: AXUIElement?
-            AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), 14, &found)
-            if let found { say("probe menu bar x=\(Int(x)) \(describe(found).prefix(500))") }
+        func hold(_ file: String) async -> Bool {
+            guard let f = await icon(file), let c = await icon("Clients") else { check(false, "test setup: \(file) and Clients are visible"); return false }
+            await move(to: CGPoint(x: f.midX, y: f.midY), seconds: 0.4)
+            await press()
+            await pause(150)
+            await drag(by: CGPoint(x: c.midX - f.midX, y: c.midY - f.midY), seconds: 0.9)
+            await pause(1300)
+            return true
         }
-        let desk = home.appendingPathComponent("Desktop/Probe Folder")
-        try? FileManager.default.createDirectory(at: desk, withIntermediateDirectories: true)
-        try? "x".write(to: home.appendingPathComponent("Desktop/Probe.txt"), atomically: true, encoding: .utf8)
-        await pause(2500)
-        func walk(_ e: AXUIElement, _ depth: Int, _ visit: (AXUIElement) -> Bool) -> Bool {
-            if visit(e) { return true }
-            guard depth < 12 else { return false }
-            for c in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] where walk(c, depth + 1, visit) { return true }
-            return false
+        func steer(_ name: String, settle: Int = 900) async -> Bool {
+            guard let r = await buttonNamed(name) else { check(false, "\(name) is offered: \(await buttons().map(\.label))"); return false }
+            await drag(by: CGPoint(x: r.midX - cursor.x, y: r.midY - cursor.y), seconds: 0.5)
+            await pause(settle)
+            return true
         }
-        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else { return }
-        let app = AXUIElementCreateApplication(finder.processIdentifier)
-        var seen = Set<String>()
-        _ = walk(app, 0) { e in
-            guard let url = try? AXWindow.copy(e, kAXURLAttribute) else { return false }
-            let role = (try? AXWindow.copy(e, kAXRoleAttribute)) as? String ?? "?"
-            if seen.insert(role).inserted { self.say("probe finder url \(role) \(url) frame \((try? AXWindow.frame(of: e)) ?? .null)") ; if let f = try? AXWindow.frame(of: e) { chain(CGPoint(x: f.midX, y: f.midY), role) } }
-            return seen.count > 6
+        guard await hold("Invoice 12.pdf") else { return }
+        check(await buttonNamed("Juniper Studio") != nil, "resting a file on a folder opens it in columns")
+        if await steer("Juniper Studio"), await steer("2026", settle: 500) {
+            await release()
+            await pause(1500)
+            check(fm.fileExists(atPath: root.appendingPathComponent("Clients/Juniper Studio/2026/Invoice 12.pdf").path), "the file went two folders deep")
+            check(!fm.fileExists(atPath: root.appendingPathComponent("Invoice 12.pdf").path), "and left its old place")
+            if let undo = await buttonNamed("Undo") {
+                await click(undo)
+                await pause(1200)
+                check(fm.fileExists(atPath: root.appendingPathComponent("Invoice 12.pdf").path), "Undo brings it back")
+            } else { check(false, "the note offers Undo") }
+        } else { await release() }
+        await pause(800)
+
+        // The next invoice: the same place is on top. Then find a folder by typing.
+        if await hold("Invoice 13.pdf") {
+            let rows = await buttons().sorted { $0.frame.minY < $1.frame.minY }.map(\.label)
+            check(rows.first == "Juniper Studio", "the last place for an invoice is first: \(rows)")
+            await type("maple")
+            await pause(900)
+            if await steer("Maple", settle: 300) {
+                await release()
+                await pause(1200)
+                check(fm.fileExists(atPath: root.appendingPathComponent("Clients/Maple/Invoice 13.pdf").path), "typing part of a name finds a folder to drop into")
+            } else { await release() }
         }
-        // The sidebar, a list view and a column view.
-        if let w = await AXQueues.run(pid: finder.processIdentifier, { AXWindow.windows(pid: finder.processIdentifier, appName: "Finder") }).first {
-            await AXQueues.run(pid: w.pid) { w.raise() }
-            await pause(500)
-            if let f = frame(w) { chain(CGPoint(x: f.minX + 90, y: f.minY + 130), "sidebar") }
+        await pause(6500) // The note leaves by itself.
+
+        // Take it out again: Option twice on the folder.
+        if let c = await icon("Clients") {
+            await move(to: CGPoint(x: c.midX, y: c.midY), seconds: 0.4)
+            await doubleTap()
+            await pause(1300)
+            check(await buttonNamed("Maple") != nil, "double-tapping Option on a folder shows what is inside")
+            await key(125); await key(125); await key(36)
+            await pause(900)
+            check(await buttonNamed("Invoice 13.pdf") != nil, "the arrows and Return reach a file: \(await buttons().map(\.label))")
+            await key(53)
+            await pause(700)
+            check(await buttons().isEmpty, "Escape closes the columns")
         }
-        try? FileManager.default.removeItem(at: desk)
-        try? FileManager.default.removeItem(at: home.appendingPathComponent("Desktop/Probe.txt"))
+        await AXQueues.run(pid: finder) { w.close() }
+    }
+
+    private func doubleTap() async {
+        for _ in 0..<2 {
+            for down in [true, false] {
+                let e = CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: down)
+                e?.type = .flagsChanged
+                e?.flags = down ? .maskAlternate : []
+                e?.post(tap: .cghidEventTap)
+                await pause(60)
+            }
+        }
     }
 
     private func shelf() async {

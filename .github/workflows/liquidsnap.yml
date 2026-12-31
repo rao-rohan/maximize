@@ -89,10 +89,10 @@ jobs:
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
           LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 > out/app-files.log 2>&1 & app=$!
           sleep 3
-          screencapture -v -V 80 -x out/files.mov & recorder=$!
+          screencapture -v -V 110 -x out/files.mov & recorder=$!
           sleep 1
           status=0
-          perl -e 'alarm 150; exec @ARGV' "$bin" --drive-files > out/files.log 2>&1 || status=$?
+          perl -e 'alarm 180; exec @ARGV' "$bin" --drive-files > out/files.log 2>&1 || status=$?
           cat out/files.log; echo ---; cat out/app-files.log
           (sleep 70; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }

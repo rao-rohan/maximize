@@ -183,6 +183,7 @@ final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
     final class Grid: NSCollectionView {
         weak var owner: ShelfView?
         override func menu(for event: NSEvent) -> NSMenu? { owner?.menu(at: indexPathForItem(at: convert(event.locationInWindow, from: nil))) }
+        override func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) { (window as? MorphPanel)?.dragMoved(to: screenPoint) }
         override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) { owner?.menuOpen = true }
         override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) { owner?.menuOpen = false }
         override func mouseDown(with event: NSEvent) {
