@@ -191,7 +191,7 @@ final class FolderColumns {
         view.onDrop = { [weak self, weak column] spot, copy in if let self, let column { self.put(spot, column, copy: copy) } }
         view.onPress = { [weak self, weak column] i in if let self, let column { self.pressRow(i, column) } }
         view.onOpenFile = { NSWorkspace.shared.open($0) }
-        panel.add([drop])
+        panel.add([drop], under: columns.dropLast().last?.drop)
         panel.pointer(at: Pointer.location, space)
     }
 

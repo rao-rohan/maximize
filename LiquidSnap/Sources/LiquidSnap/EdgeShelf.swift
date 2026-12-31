@@ -151,12 +151,15 @@ final class EdgeShelf {
         guard Self.isPicture(url), words[url.lastPathComponent] == nil else { return }
         let name = url.lastPathComponent
         Task { @MainActor [weak self] in
-            let text = await Task.detached(priority: .utility) { () -> String? in
-                (try? PhotoEdits.load(url)).map(PhotoEdits.words)
-            }.value
-            Log.note("words read in a picture: \(text?.split(separator: " ").count ?? -1)")
-            guard let self, let text else { return }
-            words[name] = text
+            let parts = await Task.detached(priority: .utility) { (try? PhotoEdits.load(url)).map(PhotoEdits.parts) ?? [] }.value
+            for part in parts { // Each can be searched as soon as it has been read.
+                let text = await Task.detached(priority: .utility) { PhotoEdits.words(in: part) }.value
+                guard let self else { return }
+                words[name, default: ""] += text + " "
+                if view?.query.isEmpty == false { refresh() }
+            }
+            guard let self else { return }
+            Log.note("words read in a picture: \(words[name]?.split(separator: " ").count ?? -1)")
             words = words.filter { self.known.contains($0.key) }
             try? FileManager.default.createDirectory(at: wordsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? JSONEncoder().encode(words).write(to: wordsFile, options: .completeFileProtection)

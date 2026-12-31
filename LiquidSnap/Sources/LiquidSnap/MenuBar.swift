@@ -447,7 +447,15 @@ private final class DripView: NSView {
             NSBezierPath(roundedRect: CGRect(x: bounds.midX - 14, y: 5, width: 28, height: 4), xRadius: 2, yRadius: 2).fill()
         }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) {}
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: bounds, options: [.activeAlways, .cursorUpdate, .mouseEnteredAndExited], owner: self))
+        }
+        override func cursorUpdate(with event: NSEvent) { NSCursor.openHand.set() }
+        override func mouseEntered(with event: NSEvent) { NSCursor.openHand.set() }
+        override func mouseExited(with event: NSEvent) { NSCursor.arrow.set() }
+        override func mouseDown(with event: NSEvent) { NSCursor.closedHand.set() }
         override func mouseDragged(with event: NSEvent) {
             // The whole drip follows the hand.
             guard let glass = window?.contentView else { return }

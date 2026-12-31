@@ -512,7 +512,7 @@ final class Coordinator {
             log("captured \(keys.count) windows in \(clock.now - started)")
             return Shots(windows: images, fills: fills, background: background, region: region)
         } catch {
-            log("capture failed: \(error)")
+            log("capture failed: \((error as NSError).domain) \((error as NSError).code)")
             return nil
         }
     }
@@ -947,6 +947,7 @@ final class Coordinator {
             }
             for w in found { if let w, let key = w.windowID { windows[key] = w; events.watch(w, key: key) } }
             box.frameID = saved.id
+            for (key, f) in box.actual where oldSizes[key] == nil { oldSizes[key] = f.size }
             boxes.append(box)
             await arrange(box, stage: stage, shots: await capture(group.keys, region: stage.displayFrame, stage: stage))
             for key in group.keys {

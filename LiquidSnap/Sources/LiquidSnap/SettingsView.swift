@@ -114,6 +114,11 @@ struct SettingsView: View {
 
     @ViewBuilder private var general: some View {
         Section {
+            LookTile(look: model.preferences.look.usable).id(model.preferences.look)
+                .frame(height: 96).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+        }
+        Section {
             Picker("Shortcut", selection: Binding(get: { model.preferences.shortcut }, set: { model.shortcutTaken = false; model.preferences.shortcut = $0 })) {
                 Text("Double-tap ⌥ Option").tag(Shortcut.doubleTap(.option))
                 Text("Double-tap ⌃ Control").tag(Shortcut.doubleTap(.control))
@@ -301,7 +306,7 @@ struct SettingsView: View {
         // Permissions change in System Settings, so ask again every second while this shows.
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             VStack(alignment: .leading, spacing: 14) {
-                permission("Accessibility", "Needed. Sees what is under your pointer and moves windows.", AXIsProcessTrusted(), "Privacy_Accessibility")
+                permission(Permission.name, "Needed. Sees what is under your pointer and moves windows.", AXIsProcessTrusted(), "Privacy_Accessibility")
                 permission("Screen Recording", "Pictures of your windows while they move, and in the Dock’s drops. Nothing is recorded or saved.", CGPreflightScreenCaptureAccess(), "Privacy_ScreenCapture")
                 permission("Calendars", "Your next meeting, when you rest on the clock.", EKEventStore.authorizationStatus(for: .event) == .fullAccess, "Privacy_Calendars")
                 permission("Location", "Only for the name of your Wi-Fi network.", [.authorizedAlways, .authorized].contains(CLLocationManager().authorizationStatus), "Privacy_LocationServices")
@@ -350,6 +355,17 @@ struct SettingsView: View {
 }
 
 /// The real material over a small picture.
+/// What System Settings calls the needed permission on this Mac.
+enum Permission {
+    static var name: LocalizedStringKey {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        if v.majorVersion < 27 { return "Accessibility" }
+// Left in English: how Apple translates these isn't known here, and a made-up name is hard to find.
+        let new = v.majorVersion == 27 && v.minorVersion < 3 ? "Device Control and Data Access" : "System & App Protection Override"
+        return LocalizedStringKey(new)
+    }
+}
+
 private struct LookTile: NSViewRepresentable {
     let look: Look
     func makeNSView(context: Context) -> NSView {
@@ -448,7 +464,7 @@ struct WelcomeView: View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             VStack(alignment: .leading, spacing: 16) {
                 Text("Two permissions first").font(.title2.bold())
-                ask("Accessibility", "Lets LiquidSnap see what is under your pointer and move windows. Nothing works without it.", AXIsProcessTrusted()) {
+                ask(Permission.name, "Lets LiquidSnap see what is under your pointer and move windows. Nothing works without it.", AXIsProcessTrusted()) {
                     let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
                     _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
                 }

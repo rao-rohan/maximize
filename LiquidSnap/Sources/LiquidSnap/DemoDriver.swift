@@ -16,6 +16,13 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
             if CommandLine.arguments.contains("--drive-settings") { await SettingsPictures.take(); exit(0) }
+            if CommandLine.arguments.contains("--drive-prepare") { // Settings for the next copy to start with.
+                var p = Preferences(saved: UserDefaults.standard.data(forKey: "preferences"))
+                p.shortcut = .keys(code: 40, modifiers: Shortcut.control | Shortcut.option | Shortcut.command, label: "⌃⌥⌘K")
+                p.barApps = MenuBar.canPutAway; p.barEdge = "right"; p.dockOnRest = false
+                UserDefaults.standard.set(p.encoded(), forKey: "preferences")
+                exit(0)
+            }
             if CommandLine.arguments.contains("--drive-edits") { exit(await EditCheck.run() == 0 ? 0 : 1) }
             if CommandLine.arguments.contains("--extra") { // Another app's menu bar icon, for the test.
                 extra = NSStatusBar.system.statusItem(withLength: 30)
@@ -399,6 +406,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         check(isAt(main, m1) && !isAt(second, s1), "a double-click on the glass parts them: only one moved")
 
         // The saved frame, from the edge of the screen.
+        await place(second, b); await pause(500)
         await move(to: CGPoint(x: 0, y: 540), seconds: 0.6)
         await pause(1600)
         if let work = await buttonNamed("Work") {
@@ -449,6 +457,65 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 check([frame(main), frame(second)] == before, "a click on the app in the Dock brings both back: \(frame(main) ?? .null) \(frame(second) ?? .null)")
             } else { check(false, "test setup: TextEdit in the Dock") }
         } else { check(false, "TextEdit has a yellow button") }
+        await shortcutAndPause()
+    }
+
+    /// Recorded keys instead of a double-tap, pausing, and the drip at the side of the screen.
+    private func shortcutAndPause() async {
+        guard let dock = DockIcons.pid, let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Finder", dock: dock) }) else { check(false, "test setup: Finder in the Dock"); return }
+        func ask() async {
+            await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.4)
+            await pause(700)
+            await key(40, nil, [.maskControl, .maskAlternate, .maskCommand]); letGoOfModifiers()
+            await pause(1800)
+        }
+        func leave() async { await move(to: CGPoint(x: 960, y: 760), seconds: 0.4); await pause(1200) }
+        await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.4)
+        await pause(1500)
+        check(await cards().isEmpty, "with resting switched off, the Dock stays as it is")
+        await leave()
+        await ask()
+        check(await !cards().isEmpty, "recorded keys show the app's windows")
+        await leave()
+        check(await choose("Pause LiquidSnap"), "the menu offers Pause")
+        await pause(800)
+        await ask()
+        check(await cards().isEmpty, "paused, the keys do nothing")
+        await leave()
+        check(await choose("Resume LiquidSnap"), "the menu offers Resume")
+        await pause(1500)
+        await ask()
+        check(await !cards().isEmpty, "resumed, they work again")
+        await leave()
+        guard MenuBar.canPutAway else { return }
+        let screen = NSScreen.screens[0].frame
+        await move(to: CGPoint(x: screen.width - 200, y: 620), seconds: 0.3)
+        await move(to: CGPoint(x: screen.width - 1, y: 620), seconds: 0.3)
+        await pause(1800)
+        check(await buttonNamed("ExtraTest") != nil, "the menu bar apps come out at the side: \(await buttons().map(\.label))")
+        await leave()
+    }
+
+    /// Chooses an item from LiquidSnap's own menu.
+    private func choose(_ title: String) async -> Bool {
+        let me = ProcessInfo.processInfo.processIdentifier
+        let list = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+        let pids = Set(list.filter { $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" }.compactMap { $0[kCGWindowOwnerPID as String] as? Int32 }).subtracting([me])
+        guard let pid = pids.first else { return false }
+        return await AXQueues.run(pid: pid) {
+            for icon in BarItems.all([(pid, "", nil)]) {
+                AXUIElementPerformAction(icon.element, kAXPressAction as CFString) // Times out while the menu is open.
+                Thread.sleep(forTimeInterval: 0.6)
+                func find(_ e: AXUIElement, _ depth: Int) -> AXUIElement? {
+                    if (try? AXWindow.copy(e, kAXTitleAttribute)) as? String == title { return e }
+                    guard depth < 4 else { return nil }
+                    return ((try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? []).lazy.compactMap { find($0, depth + 1) }.first
+                }
+                if let item = find(icon.element, 0) { AXUIElementPerformAction(item, kAXPressAction as CFString); return true }
+                AXUIElementPerformAction(icon.element, kAXCancelAction as CFString)
+            }
+            return false
+        }
     }
 
     // MARK: Files and edges
@@ -554,6 +621,47 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await pause(700)
             check(await buttons().isEmpty, "Escape closes the columns")
         }
+
+        // Folders in the Dock and in the sidebar.
+        let inbox = home.appendingPathComponent("Downloads/Bills")
+        try? fm.removeItem(at: inbox)
+        try? fm.createDirectory(at: inbox, withIntermediateDirectories: true)
+        if let f = await icon("Invoice 12.pdf"), let dock = DockIcons.pid, let folder = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Downloads", dock: dock) }) {
+            await move(to: CGPoint(x: f.midX, y: f.midY), seconds: 0.4)
+            await press(); await pause(150)
+            await drag(by: CGPoint(x: folder.midX - f.midX, y: folder.midY - f.midY), seconds: 1)
+            await hover(2200)
+            if await steer("Bills", settle: 400) {
+                await release()
+                await pause(1800)
+                check(fm.fileExists(atPath: inbox.appendingPathComponent("Invoice 12.pdf").path), "a folder in the Dock opens in columns and takes the file")
+                if let undo = await buttonNamed("Undo") { await click(undo); await pause(1500) }
+            } else { await release() }
+            try? fm.moveItem(at: inbox.appendingPathComponent("Invoice 12.pdf"), to: root.appendingPathComponent("Invoice 12.pdf"))
+            try? fm.removeItem(at: inbox)
+            await pause(6000)
+        } else { check(false, "test setup: Downloads is in the Dock") }
+        let row = await AXQueues.run(pid: finder) { () -> CGRect? in
+            func walk(_ e: AXUIElement, _ depth: Int) -> CGRect? {
+                if (try? AXWindow.copy(e, kAXRoleAttribute)) as? String == kAXStaticTextRole, (try? AXWindow.copy(e, kAXValueAttribute)) as? String == "Documents" { return try? AXWindow.frame(of: e) }
+                guard depth < 10 else { return nil }
+                for c in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] { if let f = walk(c, depth + 1) { return f } }
+                return nil
+            }
+            return walk(w.element, 0)
+        }
+        if let row, let f = await icon("Invoice 12.pdf") {
+            await move(to: CGPoint(x: f.midX, y: f.midY), seconds: 0.4)
+            await press(); await pause(150)
+            await drag(by: CGPoint(x: row.midX - f.midX, y: row.midY - f.midY), seconds: 0.9)
+            await hover(2000)
+            check(await buttonNamed("Demo") != nil, "a folder in the sidebar opens in columns: \(await buttons().map(\.label))")
+            await drag(by: CGPoint(x: f.midX - cursor.x, y: f.midY + 200 - cursor.y), seconds: 0.6)
+            await pause(500)
+            await release()
+            await pause(2000)
+            check(await buttonNamed("Demo") == nil && fm.fileExists(atPath: root.appendingPathComponent("Invoice 12.pdf").path), "moving away closes them and leaves the file")
+        } else { check(false, "test setup: Documents in the sidebar") }
     }
 
     /// A synthetic shortcut can leave its modifiers held for everything after it.

@@ -567,7 +567,7 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
             default: String(localized: "There was nothing to do")
             }
         } else { text = String(localized: "That didn’t work with “\(name)”") }
-        Log.note("edit \(tool.rawValue) failed: \(error)")
+        Log.note("edit \(tool.rawValue) failed: \((error as NSError).domain) \((error as NSError).code)")
         Note.show(text, look: look, seconds: 4)
     }
 }

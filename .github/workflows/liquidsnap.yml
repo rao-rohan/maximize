@@ -93,17 +93,17 @@ jobs:
           grep -q "EDITS PASSED" out/edits.log
       - name: Files and edges, end to end
         if: always()
-        timeout-minutes: 7
+        timeout-minutes: 8
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
           cp "$bin" /tmp/ExtraTest; /tmp/ExtraTest --drive --extra > /dev/null 2>&1 & extra=$!
           sleep 1
           LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 -dropIntoWindows 1 -barApps 1 > out/app-files.log 2>&1 & app=$!
           sleep 3
-          screencapture -v -V 170 -x out/files.mov & recorder=$!
+          screencapture -v -V 200 -x out/files.mov & recorder=$!
           sleep 1
           status=0
-          perl -e 'alarm 230; exec @ARGV' "$bin" --drive-files > out/files.log 2>&1 || status=$?
+          perl -e 'alarm 260; exec @ARGV' "$bin" --drive-files > out/files.log 2>&1 || status=$?
           cat out/files.log; echo ---; cat out/app-files.log
           (sleep 70; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }
@@ -116,16 +116,20 @@ jobs:
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
           defaults delete LiquidSnap frames 2>/dev/null || true
+          "$bin" --drive-prepare
+          /tmp/ExtraTest --drive --extra > /dev/null 2>&1 & extra=$!
+          sleep 1
           LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 > out/app-more.log 2>&1 & app=$!
           sleep 4
-          screencapture -v -V 100 -x out/more.mov & recorder=$!
+          screencapture -v -V 125 -x out/more.mov & recorder=$!
           sleep 1
           status=0
           perl -e 'alarm 150; exec @ARGV' "$bin" --drive-more > out/more.log 2>&1 || status=$?
           cat out/more.log; echo ---; cat out/app-more.log
           (sleep 60; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }
-          kill $app
+          kill $app $extra
+          defaults delete LiquidSnap preferences
           exit $status
       - name: Pictures of the settings
         if: always()

@@ -116,8 +116,12 @@ final class MorphPanel: NSPanel {
 
     func local(_ global: CGRect, _ space: ScreenSpace) -> CGRect { space.flip(global).offsetBy(dx: -frame.minX, dy: -frame.minY) }
 
-    func add(_ new: [Drop]) {
-        for d in new { host.addSubview(d.glass) }
+    /// - Parameter parent: a drop the new ones flow out from under. On top, they would cover the
+    ///   place they come from, and take a held file from it.
+    func add(_ new: [Drop], under parent: Drop? = nil) {
+        for d in new {
+            if let parent { host.addSubview(d.glass, positioned: .below, relativeTo: parent.glass) } else { host.addSubview(d.glass) }
+        }
         drops += new
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { new.forEach { $0.jump() } }
         // Only once: a window that is ordered again under a held file refuses it for a moment.

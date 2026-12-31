@@ -142,21 +142,22 @@ enum PhotoEdits {
         return (try save(out, like: file, String(localized: "safe")), faces.count)
     }
 
-    /// Every word in a picture, for searching. A screenshot's small text is lost when the whole
-    /// screen is read at once, so large pictures are also read in overlapping parts.
-    static func words(in image: CGImage) -> String {
+    /// A picture, then for a large one overlapping parts of it. A screenshot's small text is lost
+    /// when the whole screen is read at once.
+    static func parts(of image: CGImage) -> [CGImage] {
         let w = CGFloat(image.width), h = CGFloat(image.height)
-        var parts = [CGRect(x: 0, y: 0, width: w, height: h)]
-        if w > 1200 || h > 1200 {
-            for x in [0, 0.45] { for y in [0, 0.45] { parts.append(CGRect(x: x * w, y: y * h, width: w * 0.55, height: h * 0.55).integral) } }
+        guard w > 1200 || h > 1200 else { return [image] }
+        return [image] + [0, 0.45].flatMap { y in
+            [0, 0.45].compactMap { x in image.cropping(to: CGRect(x: x * w, y: y * h, width: w * 0.55, height: h * 0.55).integral) }
         }
-        return parts.compactMap { image.cropping(to: $0) }.compactMap { part in
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.minimumTextHeight = 0.006
-            try? VNImageRequestHandler(cgImage: part).perform([request])
-            return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-        }.joined(separator: " ")
+    }
+
+    static func words(in image: CGImage) -> String {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.minimumTextHeight = 0.006
+        try? VNImageRequestHandler(cgImage: image).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 
     static func text(in image: CGImage) throws -> String {
