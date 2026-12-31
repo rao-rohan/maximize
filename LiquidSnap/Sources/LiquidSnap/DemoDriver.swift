@@ -127,11 +127,19 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     private func frame(_ w: AXWindow) -> CGRect? { ListedWindow.current().first { $0.key == w.windowID }?.frame }
 
     private func place(_ w: AXWindow, _ target: CGRect) async {
-        await AXQueues.run(pid: w.pid) {
-            w.raise()
-            _ = FrameApplier.apply(target: target, original: target, visible: target, to: w)
+        // An app that has only just launched can drop or undo a request, so check and ask again.
+        for attempt in 1...8 {
+            await AXQueues.run(pid: w.pid) {
+                w.raise()
+                _ = FrameApplier.apply(target: target, original: target, visible: target, to: w)
+            }
+            await pause(400)
+            if let f = frame(w), abs(f.minX - target.minX) <= 2, abs(f.minY - target.minY) <= 2,
+               abs(f.width - target.width) <= 30, abs(f.height - target.height) <= 30 { return }
+            say("\(w.appName) is not in place after attempt \(attempt)")
+            await pause(600)
         }
-        await pause(400)
+        check(false, "test setup: \(w.appName) can be placed")
     }
 
     private func window(of name: String) async -> AXWindow? {

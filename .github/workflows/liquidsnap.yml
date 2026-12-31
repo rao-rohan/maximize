@@ -56,6 +56,8 @@ jobs:
             for try in $(seq 40); do
               n=$(limit 10 osascript -e "tell application \"System Events\" to count windows of process \"$app\"" 2>/dev/null || echo 0)
               if [ "$n" -gt 0 ]; then echo "$app is ready"; break; fi
+              # A launch request can be lost while the machine is still starting up.
+              if [ $((try % 10)) = 0 ] && [ $app = TextEdit ]; then limit 5 open -a TextEdit /tmp/Newsletter.txt || true; fi
               sleep 2
             done
           done
