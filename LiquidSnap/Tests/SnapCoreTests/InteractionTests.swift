@@ -139,6 +139,24 @@ final class SnapGroupTests: XCTestCase {
         XCTAssertNil(try pair().removing(1))
     }
 
+    func testCornerRadiusIsMeasuredFromTransparency() {
+        for radius in [0.0, 10, 16, 26] {
+            for scale in [1.0, 2.0] {
+                let side = Int(40 * scale), r = radius * scale
+                let alpha: [UInt8] = (0..<side * side).map { i in
+                    // Antialiased coverage from a 4x4 grid in each pixel.
+                    var inside = 0
+                    for s in 0..<16 {
+                        let x = Double(i % side) + (Double(s % 4) + 0.5) / 4, y = Double(i / side) + (Double(s / 4) + 0.5) / 4
+                        if x >= r || y >= r || hypot(r - x, r - y) <= r { inside += 1 }
+                    }
+                    return UInt8(inside * 255 / 16)
+                }
+                XCTAssertEqual(CornerRadius.measured(alpha: alpha, scale: scale), radius, accuracy: 0.4)
+            }
+        }
+    }
+
     func testWindowDroppedOverLowerHalfOfAGroupedWindowStacks() {
         var engine = SnapEngine(bridgeDistance: 110)
         // Measured on a Mac: a 349 pt tall window can't be dragged lower than y 691 on a 1080 pt display.

@@ -53,6 +53,7 @@ final class Coordinator {
     private var stages: [CGDirectDisplayID: Stage] = [:]
     private var boxes: [Box] = []
     private var windows: [WindowKey: AXWindow] = [:]
+    private var radii: [WindowKey: CGFloat] = [:] // Measured from captures.
     private var drag: Drag?
     private var dividerDrag: (box: Box, start: SnapGroup)?
     private var dividers: [DividerPanel] = []
@@ -126,6 +127,12 @@ final class Coordinator {
         return screen.map { space.flip($0.visibleFrame) } ?? stage.displayFrame
     }
 
+    /// The measured radius, shifted by how far the slider is from its default.
+    private func radius(_ key: WindowKey) -> CGFloat {
+        guard let measured = radii[key] else { return CGFloat(tuning.cornerRadius) }
+        return max(0, measured + CGFloat(tuning.cornerRadius - Tuning().cornerRadius))
+    }
+
     private func box(with key: WindowKey) -> Box? { boxes.first { $0.group.contains(key) } }
 
     // MARK: Rim
@@ -135,7 +142,6 @@ final class Coordinator {
         if drag?.stage === stage { updateDrag() }
 
         func frame(_ key: WindowKey, _ box: Box) -> CGRect? { acting[key]?.frame ?? box.actual[key] }
-        let radius = CGFloat(tuning.cornerRadius)
 
         for box in boxes where box.displayID == stage.displayID {
             let isActing = box.group.keys.contains { acting[$0] != nil }
@@ -146,7 +152,7 @@ final class Coordinator {
             if dividerDrag?.box === box { trackActualFrames(box); animating = true }
             for key in box.group.keys {
                 guard let f = frame(key, box) else { continue }
-                scene.windows.append(.init(frame: f, radius: acting[key].map { CGFloat($0.radius.value) } ?? radius, presence: box.presence))
+                scene.windows.append(.init(frame: f, radius: acting[key].map { CGFloat($0.radius.value) } ?? radius(key), presence: box.presence))
             }
             for (a, b) in box.group.neighbours {
                 guard let fa = frame(a, box), let fb = frame(b, box) else { continue }
@@ -184,9 +190,9 @@ final class Coordinator {
             }
             if let shown = drag.shown {
                 let presence = min(1, shown.strength * 4)
-                scene.windows.append(.init(frame: drag.frame, radius: radius, presence: presence))
+                scene.windows.append(.init(frame: drag.frame, radius: radius(drag.window.key), presence: presence))
                 if box(with: shown.target)?.isVisible != true {
-                    scene.windows.append(.init(frame: shown.frame, radius: radius, presence: presence))
+                    scene.windows.append(.init(frame: shown.frame, radius: radius(shown.target), presence: presence))
                 }
                 if let bridge = Bridge(from: shown.frame, to: drag.frame, strength: shown.strength) {
                     scene.liquid += [bridge.first, bridge.second]
@@ -347,7 +353,7 @@ final class Coordinator {
             let actors = keys.compactMap { key -> Actor? in
                 guard let image = shots.windows[key], let start = from[key], let end = goal[key] else { return nil }
                 return Actor(key: key, image: image, imageSize: start.size, from: start, to: reduceMotion ? start : end,
-                             radius: (tuning.cornerRadius, tuning.cornerRadius), tuning: tuning)
+                             radius: (Double(radius(key)), Double(radius(key))), tuning: tuning)
             }
             await stage.begin(background: shots.background, region: shots.region, actors: actors)
         }
@@ -414,6 +420,10 @@ final class Coordinator {
                 for key in keys { group.addTask { (key, try await WindowCapture.window(key, in: content)) } }
                 for try await (key, image) in group { images[key] = image }
             }
+            for w in ListedWindow.current() {
+                if let image = images[w.key] { radii[w.key] = WindowCapture.cornerRadius(of: image, width: w.frame.width) }
+            }
+            log("corner radii \(keys.compactMap { radii[$0].map { String(format: "%.1f", $0) } })")
             let background = try await WindowCapture.background(region, without: Set(keys), display: stage.displayID, in: content)
             log("captured \(keys.count) windows in \(clock.now - started)")
             return Shots(windows: images, background: background, region: region)
@@ -647,7 +657,7 @@ final class Coordinator {
         let actors = box.group.keys.enumerated().compactMap { i, key -> Actor? in
             guard let image = shots.windows[key], let from = box.actual[key], let pill = pills[key] else { return nil }
             return Actor(key: key, image: image, imageSize: from.size, from: from, to: pill,
-                         radius: (tuning.cornerRadius, Double(pill.width)), tuning: motion, fills: true, delay: Double(i) * 0.04)
+                         radius: (Double(radius(key)), Double(pill.width)), tuning: motion, fills: true, delay: Double(i) * 0.04)
         }
         collapse = Collapse(icons: icons)
         await stage.begin(background: shots.background, region: shots.region, actors: actors)
@@ -675,7 +685,7 @@ final class Coordinator {
         let actors = box.group.keys.enumerated().compactMap { i, key -> Actor? in
             guard let image = box.saved[key], let to = box.actual[key], let pill = pills[key] else { return nil }
             return Actor(key: key, image: image, imageSize: to.size, from: pill, to: to,
-                         radius: (Double(pill.width), tuning.cornerRadius), tuning: motion, fills: true, delay: Double(i) * 0.04)
+                         radius: (Double(pill.width), Double(radius(key))), tuning: motion, fills: true, delay: Double(i) * 0.04)
         }
         collapse = Collapse(icons: icons)
         await stage.begin(background: shots.background, region: shots.region, actors: actors)

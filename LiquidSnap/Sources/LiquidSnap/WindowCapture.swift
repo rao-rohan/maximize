@@ -9,9 +9,11 @@ enum CaptureError: Error { case timedOut, windowNotFound, displayNotFound, noRes
 enum WindowCapture {
     static let timeout = 1.0
 
+    /// Includes windows that are off screen, because this app's overlay may be about to appear and
+    /// has to be excluded from backgrounds.
     static func shareableContent() async throws -> SCShareableContent {
         try await withDeadline { finish in
-            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
+            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, error in
                 finish(result(content, error))
             }
         }
@@ -24,6 +26,25 @@ enum WindowCapture {
         let config = configuration(size: filter.contentRect.size, scale: CGFloat(filter.pointPixelScale))
         config.ignoreShadowsSingleWindow = true
         return try await image(filter, config)
+    }
+
+    /// The corner radius in points, read from the transparent corner of a window's capture.
+    /// There is no public API for it, and it differs between windows on macOS 26.
+    static func cornerRadius(of image: CGImage, width: CGFloat) -> CGFloat? {
+        let scale = CGFloat(image.width) / max(1, width), side = Int(40 * scale)
+        guard side > 0, let corner = image.cropping(to: CGRect(x: 0, y: 0, width: side, height: side)) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(corner, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        let alpha = stride(from: 3, to: pixels.count, by: 4).map { pixels[$0] }
+        let radius = CGFloat(CornerRadius.measured(alpha: alpha, scale: Double(scale)))
+        return radius <= 36 ? radius : nil // More than that isn't a corner.
     }
 
     /// Everything in `rect` (top-left global points, within the display) except some windows and
