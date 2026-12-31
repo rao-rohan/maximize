@@ -348,6 +348,7 @@ final class DirectoryWatcher {
     deinit { source.cancel() }
 }
 
+@MainActor
 enum Thumbnail {
     static func image(_ url: URL, _ size: CGSize, scale: CGFloat) async -> NSImage? {
         let request = QLThumbnailGenerator.Request(fileAt: url, size: size, scale: scale, representationTypes: .thumbnail)
