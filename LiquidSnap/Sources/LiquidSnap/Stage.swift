@@ -97,6 +97,7 @@ final class Stage: NSObject {
     private(set) var actors: [Actor] = []
     private var link: CADisplayLink?
     private var last: CFTimeInterval?
+    private var woken: CFTimeInterval = 0
     private var fade: (elapsed: Double, duration: Double)?
     private var warmup = 0
     private var generation = 0
@@ -145,7 +146,14 @@ final class Stage: NSObject {
 
     /// Draws until `scene` reports that nothing is moving.
     func wake() {
-        guard link == nil else { return }
+        let now = CACurrentMediaTime()
+        if let link {
+            // A link made just as the panel came back on screen has been seen not to start.
+            guard now - max(woken, last ?? 0) > 0.5 else { return }
+            Log.note("the display link had stopped; starting another")
+            link.invalidate(); self.link = nil
+        }
+        woken = now
         panel.setFrame(panel.frame, display: false)
         panel.orderFrontRegardless()
         last = nil

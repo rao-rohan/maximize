@@ -93,17 +93,17 @@ jobs:
           grep -q "EDITS PASSED" out/edits.log
       - name: Files and edges, end to end
         if: always()
-        timeout-minutes: 8
+        timeout-minutes: 9
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
           cp "$bin" /tmp/ExtraTest; /tmp/ExtraTest --drive --extra > /dev/null 2>&1 & extra=$!
           sleep 1
           LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 -dropIntoWindows 1 -barApps 1 > out/app-files.log 2>&1 & app=$!
           sleep 3
-          screencapture -v -V 200 -x out/files.mov & recorder=$!
+          screencapture -v -V 225 -x out/files.mov & recorder=$!
           sleep 1
           status=0
-          perl -e 'alarm 260; exec @ARGV' "$bin" --drive-files > out/files.log 2>&1 || status=$?
+          perl -e 'alarm 290; exec @ARGV' "$bin" --drive-files > out/files.log 2>&1 || status=$?
           cat out/files.log; echo ---; cat out/app-files.log
           (sleep 70; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }
@@ -130,6 +130,23 @@ jobs:
           kill -0 $app || { echo "app crashed"; status=1; }
           kill $app $extra
           defaults delete LiquidSnap preferences
+          exit $status
+      - name: Layouts, frames and keys
+        if: always()
+        timeout-minutes: 6
+        run: |
+          bin="$(swift build -c release --show-bin-path)/LiquidSnap"
+          defaults delete LiquidSnap frames 2>/dev/null || true
+          LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 > out/app-extras.log 2>&1 & app=$!
+          sleep 4
+          screencapture -v -V 170 -x out/extras.mov & recorder=$!
+          sleep 1
+          status=0
+          perl -e 'alarm 200; exec @ARGV' "$bin" --drive-extras > out/extras.log 2>&1 || status=$?
+          cat out/extras.log; echo ---; cat out/app-extras.log
+          (sleep 80; kill -INT $recorder 2>/dev/null) & wait $recorder || true
+          kill -0 $app || { echo "app crashed"; status=1; }
+          kill $app
           exit $status
       - name: Pictures of the settings
         if: always()

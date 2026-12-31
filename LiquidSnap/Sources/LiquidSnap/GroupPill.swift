@@ -31,7 +31,8 @@ final class GroupPill {
         var r = CGRect(x: p.x - width / 2, y: p.y - 48, width: width, height: 34)
         if r.minY < visible.minY + 4 { r.origin.y = p.y + 16 }
         r.origin.x = max(visible.minX + 6, min(r.minX, visible.maxX - 6 - width))
-        let start = CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)
+        // Beside the pointer, not under it, or a drop on its way out takes the click meant for the glass.
+        let start = CGRect(x: p.x - 8, y: r.minY < p.y ? p.y - 14 : p.y + 4, width: 16, height: 10)
         let drop = Drop(look: look, radius: 17, from: panel.local(start, space), to: panel.local(r, space))
         title.frame = CGRect(x: 12, y: 0, width: width - 24 - (pictures == nil ? 0 : 40), height: 34)
         drop.body.addSubview(title)

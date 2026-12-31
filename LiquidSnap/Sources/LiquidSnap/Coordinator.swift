@@ -608,7 +608,8 @@ final class Coordinator {
 
     private func refreshSoon() {
         Task { @MainActor [weak self] in
-            for delay in [80, 300] { // Window order can take a moment to change after a click.
+            // Window order can take a moment to change after a click, and longer after minimizing.
+            for delay in [80, 300, 900] {
                 try? await Task.sleep(for: .milliseconds(delay))
                 self?.refreshVisibility()
             }
@@ -629,7 +630,9 @@ final class Coordinator {
                     if front.contains(where: { $0.intersects(w.frame.insetBy(dx: 2, dy: 2)) }) { covered = true }
                 } else { front.append(w.frame) }
             }
-            box.isVisible = found == keys.count && keys.count > 1 && !covered && !box.isCollapsed
+            let visible = found == keys.count && keys.count > 1 && !covered && !box.isCollapsed
+            if visible != box.isVisible { log(visible ? "glass shown" : "glass hidden, \(found) of \(keys.count) windows there, covered \(covered)") }
+            box.isVisible = visible
         }
         updateClicks()
         updateDividers()

@@ -29,7 +29,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 extra?.button?.title = "Tx"
                 return
             }
-            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else { await run() }
+            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else { await run() }
             print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
             fflush(stdout)
             exit(failures == 0 ? 0 : 1)
@@ -460,6 +460,139 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await shortcutAndPause()
     }
 
+    /// Joining from above, every layout, renaming and updating a frame, opening it with an app quit,
+    /// and the Dock picker's keys.
+    private func extras() async {
+        _ = started
+        letGoOfModifiers()
+        guard let main = await window(of: "TextEdit"), let second = await window(of: "Terminal"),
+              let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else { check(false, "test setup: the windows"); return }
+        func finderWindows() async -> [AXWindow] { await AXQueues.run(pid: finder) { AXWindow.windows(pid: finder, appName: "Finder", minimizedToo: true).filter { $0.windowID != nil } } }
+        let all = await finderWindows()
+        await AXQueues.run(pid: finder) { for w in all where !w.isMinimized { w.setMinimized(true) } }
+        await pause(3000)
+        await place(main, CGRect(x: 180, y: 480, width: 620, height: 380)); await place(second, CGRect(x: 1080, y: 120, width: 560, height: 330))
+        for w in [main, second] { await AXQueues.run(pid: w.pid) { w.raise() } }
+        await pause(800)
+        func union() -> CGRect { [main, second].compactMap(frame).reduce(CGRect.null) { $0.union($1) } }
+        func onGlass() -> CGPoint { CGPoint(x: union().minX + 60, y: union().minY - 5) }
+
+        // Above.
+        if let f = frame(second), let m = frame(main) {
+            await grab(second)
+            await drag(by: CGPoint(x: m.minX + 20 - f.minX, y: m.minY - 30 - f.maxY), seconds: 1.2)
+            await pause(700); await release(); await pause(2400)
+        }
+        if let f = frame(second), let m = frame(main) {
+            check(abs(m.minY - f.maxY - 10) <= 20 && f.maxY <= m.minY && abs(f.minX - m.minX) <= 2 && abs(f.width - m.width) <= 20, "a window joins above another: \(f) \(m)")
+        }
+
+        // Save, rename, always show the name.
+        func menu(_ item: String) async {
+            await move(to: CGPoint(x: 960, y: 960), seconds: 0.3); await pause(500)
+            await move(to: onGlass(), seconds: 0.4); await pause(200)
+            await rightClick(); await pause(900)
+            await type(item); await pause(250); await key(36)
+            await pause(1200)
+        }
+        func saved(_ name: String) -> SavedFrame? { FrameStore().frames.first { $0.name == name } }
+        await menu("save"); await type("Morning"); await key(36); await pause(1800)
+        let first = saved("Morning")
+        check(first != nil, "saved: \(FrameStore().frames.map(\.name))")
+        await menu("rena"); await type("Evening"); await key(36); await pause(1500)
+        check(saved("Evening")?.id == first?.id && saved("Morning") == nil, "Rename gives it another name: \(FrameStore().frames.map(\.name))")
+        await menu("always")
+        await move(to: CGPoint(x: 1300, y: 960), seconds: 0.3); await pause(1500)
+        check(await buttonNamed("Evening") != nil, "the name can stay on the glass: \(await buttons().map(\.label))")
+        await menu("always")
+        await move(to: CGPoint(x: 1300, y: 960), seconds: 0.3); await pause(1500)
+        check(await buttonNamed("Evening") == nil, "or show only when pointing")
+
+        // Every layout with two, then with a third window.
+        func choose(_ name: String) async -> Bool {
+            await move(to: CGPoint(x: 1300, y: 960), seconds: 0.3); await pause(700)
+            await move(to: onGlass(), seconds: 0.4); await pause(1300)
+            guard let b = await buttonNamed("Layout") else { return false }
+            await click(b); await pause(900)
+            guard let c = await buttonNamed(name) else { say("      offered: \(await buttons().map(\.label))"); return false }
+            await click(c); await pause(2600)
+            return true
+        }
+        check(await choose("Columns") && frame(second).flatMap { s in frame(main).map { abs($0.minY - s.minY) <= 2 && !$0.intersects(s) } } == true, "above and below become side by side")
+        await menu("update"); await pause(800)
+        check(saved("Evening").map { "\($0.slots)" } != first.map { "\($0.slots)" }, "Update keeps the new layout")
+        check(await choose("Rows") && frame(second).flatMap { s in frame(main).map { abs($0.minX - s.minX) <= 2 && !$0.intersects(s) } } == true, "and above each other again")
+        if let third = await finderWindows().first {
+            await AXQueues.run(pid: finder) { third.setMinimized(false) }
+            await pause(1200)
+            _ = await choose("Columns")
+            await place(third, CGRect(x: 1100, y: 640, width: 560, height: 300))
+            await AXQueues.run(pid: finder) { third.raise() }
+            NSRunningApplication(processIdentifier: finder)?.activate()
+            await pause(800)
+            if let f = frame(third) {
+                let u = union()
+                await grab(third)
+                await drag(by: CGPoint(x: u.maxX + 30 - f.minX, y: u.minY + 20 - f.minY), seconds: 1.3)
+                await pause(700); await release(); await pause(2600)
+            }
+            func trio() -> [CGRect] { [main, second, third].map { frame($0) ?? .null } }
+            var seen = [trio()]
+            for name in ["Grid", "Main + stack", "Bento"] {
+                let done = await choose(name), t = trio()
+                let apart = !t[0].intersects(t[1]) && !t[1].intersects(t[2]) && !t[0].intersects(t[2]) && !t.contains(.null)
+                check(done && apart, "\(name) places all three without overlap: \(t)")
+                seen.append(t)
+            }
+            check(Set(seen.map { "\($0)" }).count >= 3, "and they differ")
+            // The smallest pull that frees the third again.
+            if frame(third) != nil {
+                await grab(third)
+                await drag(by: CGPoint(x: 300, y: 200), seconds: 0.12); await drag(by: CGPoint(x: 40, y: 60), seconds: 0.4)
+                await release(); await pause(1800)
+            }
+            await AXQueues.run(pid: finder) { third.setMinimized(true) }
+            await pause(1800)
+        } else { check(false, "test setup: a Finder window") }
+
+        // Open the frame with one of its apps quit.
+        await menu("part")
+        NSRunningApplication(processIdentifier: second.pid)?.terminate()
+        await pause(2500)
+        check(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Terminal").isEmpty, "test setup: Terminal has quit")
+        await move(to: CGPoint(x: 300, y: 540), seconds: 0.3)
+        await move(to: CGPoint(x: 0, y: 540), seconds: 0.4)
+        await pause(1600)
+        if let b = await buttonNamed("Evening") {
+            await click(b)
+            await pause(9000)
+            if let again = await window(of: "Terminal"), let f = frame(again), let m = frame(main) {
+                check(abs(f.minY - m.minY) <= 3 && !f.intersects(m) && min(abs(f.minX - m.maxX), abs(m.minX - f.maxX)) <= 24, "opening a frame starts an app that had quit: \(f) \(m)")
+            } else { check(false, "Terminal is back") }
+        } else { check(false, "the frame is at the edge: \(await buttons().map(\.label))") }
+
+        // The Dock picker by keyboard.
+        await move(to: CGPoint(x: 1300, y: 760), seconds: 0.4); await pause(1200)
+        guard let dock = DockIcons.pid, let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Finder", dock: dock) }) else { check(false, "test setup: Finder in the Dock"); return }
+        await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.5)
+        await pause(1800)
+        let before = await cards(), count = await finderWindows().count
+        guard before.count >= 3 else { check(false, "test setup: three Finder windows, not \(before.map(\.label))"); return }
+        await key(13, "w", .maskCommand); letGoOfModifiers()
+        await pause(2000)
+        let left = await cards().filter(\.shown), now = await finderWindows().count
+        check(left.count == before.count - 1 && now == count - 1, "Command-W closes the chosen window and leaves the rest: \(before.count) then \(left.count), \(count) then \(now)")
+        await key(124)
+        await pause(300)
+        await key(36)
+        await pause(2600)
+        let front = ListedWindow.current().first?.key
+        let title = await finderWindows().first { $0.windowID == front }?.title
+        check(left.count > 1 && title.map { left[1].label.hasPrefix($0) } == true, "an arrow and Return bring the next one to the front: \(title ?? "none"), from \(left.map(\.label))")
+        await move(to: CGPoint(x: 1300, y: 700), seconds: 0.4); await pause(1000)
+        check(await cards().isEmpty, "and the drops are gone")
+    }
+
     /// Recorded keys instead of a double-tap, pausing, and the drip at the side of the screen.
     private func shortcutAndPause() async {
         guard let dock = DockIcons.pid, let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Finder", dock: dock) }) else { check(false, "test setup: Finder in the Dock"); return }
@@ -628,6 +761,27 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await key(53)
             await pause(700)
             check(await buttons().isEmpty, "Escape closes the columns")
+        }
+
+        // A new folder on the way, then a copy with Option.
+        if await hold("Invoice 12.pdf") {
+            if let new = await elements(kAXStaticTextRole).first(where: { $0.label.contains("New Folder") })?.frame {
+                await drag(by: CGPoint(x: new.midX - cursor.x, y: new.midY - cursor.y), seconds: 0.5)
+                await hover(1400)
+                await type("Winter"); await key(36)
+                await pause(900)
+                let made = root.appendingPathComponent("Clients/Winter")
+                check(fm.fileExists(atPath: made.path), "resting on New Folder and typing a name makes one")
+                if await steer("Winter", settle: 300) {
+                    option = true
+                    await hover(500)
+                    await release()
+                    await pause(1200)
+                    option = false; letGoOfModifiers()
+                    check(fm.fileExists(atPath: made.appendingPathComponent("Invoice 12.pdf").path) && fm.fileExists(atPath: root.appendingPathComponent("Invoice 12.pdf").path), "with Option held the file is copied")
+                } else { await release() }
+            } else { await release(); check(false, "New Folder is offered: \(await elements(kAXStaticTextRole).map(\.label))") }
+            await pause(6500)
         }
 
         // Folders in the Dock and in the sidebar.
