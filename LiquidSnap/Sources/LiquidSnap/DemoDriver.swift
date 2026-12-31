@@ -22,7 +22,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 extra?.button?.title = "Tx"
                 return
             }
-            if CommandLine.arguments.contains("--drive-files") { await files() } else { await run() }
+            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else { await run() }
             print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
             fflush(stdout)
             exit(failures == 0 ? 0 : 1)
@@ -292,6 +292,150 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             for w in (try? AXWindow.copy(app, kAXWindowsAttribute)) as? [AXUIElement] ?? [] { walk(w, 0) }
             return found
         }
+    }
+
+    // MARK: Joined windows, the rest of what can be done with them
+
+    private func rightClick() async {
+        for type in [CGEventType.rightMouseDown, .rightMouseUp] {
+            let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: cursor, mouseButton: .right)
+            e?.flags = []
+            e?.post(tap: .cghidEventTap)
+            await pause(80)
+        }
+    }
+
+    private func more() async {
+        _ = started
+        letGoOfModifiers()
+        guard let main = await window(of: "TextEdit"), let second = await window(of: "Terminal") else { check(false, "test setup: TextEdit and Terminal have windows"); return }
+        let a = CGRect(x: 180, y: 120, width: 620, height: 560), b = CGRect(x: 1080, y: 240, width: 560, height: 360)
+        await place(main, a); await place(second, b)
+        for w in [main, second] { await AXQueues.run(pid: w.pid) { w.raise() } }
+        await pause(800)
+        guard let m0 = frame(main), let s0 = frame(second) else { check(false, "test setup: both are on screen"); return }
+
+        func join() async -> Bool {
+            guard let f = frame(second), let m = frame(main) else { return false }
+            await grab(second)
+            await drag(by: CGPoint(x: m.maxX + 30 - f.minX, y: m.minY + 20 - f.minY), seconds: 1.1)
+            await pause(700)
+            await release()
+            await pause(2200)
+            guard let x = frame(second), let y = frame(main) else { return false }
+            return abs(x.minX - y.maxX - 10) <= 2 && abs(x.minY - y.minY) <= 2
+        }
+        func shortcut(_ code: CGKeyCode) async { await key(code, nil, [.maskControl, .maskAlternate]); letGoOfModifiers() }
+        func isAt(_ w: AXWindow, _ f: CGRect, _ slack: CGFloat = 3) -> Bool {
+            frame(w).map { abs($0.minX - f.minX) <= slack && abs($0.minY - f.minY) <= slack && abs($0.width - f.width) <= slack && abs($0.height - f.height) <= slack } ?? false
+        }
+
+        check(await join(), "two windows join")
+        await shortcut(6) // Z
+        await pause(2000)
+        check(isAt(main, m0) && frame(second).map { abs($0.width - s0.width) <= 3 && abs($0.height - s0.height) <= 3 } == true, "undo gives the window its old size back: \(frame(second) ?? .null)")
+        await place(second, b); await pause(500)
+
+        check(await join(), "they join again")
+        // A click on one brings the other forward too.
+        if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier,
+           let cover = await AXQueues.run(pid: finder, { AXWindow.windows(pid: finder, appName: "Finder").first }) {
+            await place(cover, CGRect(x: 240, y: 200, width: 420, height: 300))
+            await AXQueues.run(pid: finder) { cover.raise() }
+            NSRunningApplication(processIdentifier: finder)?.activate()
+            await pause(1200)
+            if let s = frame(second) { await move(to: CGPoint(x: s.midX, y: s.midY), seconds: 0.4); await press(); await release() }
+            await pause(1500)
+            let order = ListedWindow.current().map(\.key)
+            let at = [main, second, cover].map { w in w.windowID.flatMap { order.firstIndex(of: $0) } ?? 99 }
+            check(max(at[0], at[1]) < at[2], "a click on one brings both in front of another window: \(at)")
+            await AXQueues.run(pid: finder) { cover.setMinimized(true) }
+            await pause(1500)
+        }
+
+        // The glass: right-click, save as a frame.
+        guard let m1 = frame(main), let s1 = frame(second) else { check(false, "still on screen"); return }
+        let between = CGPoint(x: m1.maxX + 5, y: m1.midY)
+        await move(to: between, seconds: 0.4)
+        await pause(200)
+        await rightClick()
+        await pause(900)
+        await type("save"); await pause(200); await key(36)
+        await pause(1200)
+        await type("Work"); await key(36)
+        await pause(1500)
+        UserDefaults.standard.synchronize()
+        check(FrameStore().frames.contains { $0.name == "Work" && $0.slots.count == 2 }, "right-clicking the glass saves a frame: \(FrameStore().frames.map(\.name))")
+
+        // Twice on the glass between them parts them.
+        await move(to: CGPoint(x: between.x, y: between.y + 60), seconds: 0.4)
+        await pause(200)
+        for n in [1, 2] as [Int64] {
+            for t in [CGEventType.leftMouseDown, .leftMouseUp] {
+                let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: cursor, mouseButton: .left)
+                e?.setIntegerValueField(.mouseEventClickState, value: n)
+                e?.flags = []
+                e?.post(tap: .cghidEventTap)
+                await pause(40)
+            }
+        }
+        await pause(1200)
+        await grab(second)
+        await drag(by: CGPoint(x: 260, y: 60), seconds: 1.2)
+        await release()
+        await pause(1500)
+        check(isAt(main, m1) && !isAt(second, s1), "a double-click on the glass parts them: only one moved")
+
+        // The saved frame, from the edge of the screen.
+        await move(to: CGPoint(x: 0, y: 540), seconds: 0.6)
+        await pause(1600)
+        if let work = await buttonNamed("Work") {
+            await click(work)
+            await pause(4500)
+            check(isAt(main, m1, 14) && isAt(second, s1, 14), "opening the frame at the edge puts them back: \(frame(main) ?? .null) \(frame(second) ?? .null)")
+        } else { check(false, "the frame is at the edge of the screen: \(await buttons().map(\.label))") }
+
+        // A quick pull frees one. An ordinary move takes both.
+        if let m = frame(main) {
+            await grab(second)
+            await drag(by: CGPoint(x: 420, y: 60), seconds: 0.12)
+            await drag(by: CGPoint(x: 60, y: 40), seconds: 0.5)
+            await release()
+            await pause(1800)
+            check(isAt(main, m) && (frame(second)?.minX ?? 0) > m.maxX + 100, "a quick pull frees it: \(frame(second) ?? .null)")
+            check(frame(second).map { abs($0.height - s0.height) <= 20 && abs($0.width - s0.width) <= 20 } == true, "and it gets its old size back, \(s0.size)")
+        }
+
+        // Option held: nothing joins.
+        await place(second, b); await pause(600)
+        if let f = frame(second), let m = frame(main) {
+            option = true
+            await grab(second)
+            await drag(by: CGPoint(x: m.maxX + 30 - f.minX, y: m.minY + 20 - f.minY), seconds: 1.1)
+            await pause(700)
+            await release()
+            option = false; letGoOfModifiers()
+            await pause(1500)
+            check(frame(second).map { abs($0.height - f.height) <= 3 } == true, "with Option held nothing joins: \(frame(second) ?? .null)")
+        }
+
+        // Down with the yellow button, back with a click in the Dock.
+        await place(second, b); await pause(600)
+        check(await join(), "joined once more")
+        if let button = await AXQueues.run(pid: main.pid, { main.minimizeButtonFrame() }), let dock = DockIcons.pid {
+            let before = [frame(main), frame(second)]
+            await click(button)
+            await pause(3500)
+            check(frame(main) == nil && frame(second) == nil, "both melt into the Dock")
+            if let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "TextEdit", dock: dock) }) {
+                await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.5)
+                await pause(150)
+                await press(); await release()
+                await move(to: CGPoint(x: 960, y: 760), seconds: 0.4)
+                for _ in 0..<60 { if [frame(main), frame(second)] == before { break }; await pause(100) }
+                check([frame(main), frame(second)] == before, "a click on the app in the Dock brings both back: \(frame(main) ?? .null) \(frame(second) ?? .null)")
+            } else { check(false, "test setup: TextEdit in the Dock") }
+        } else { check(false, "TextEdit has a yellow button") }
     }
 
     // MARK: Files and edges
@@ -682,9 +826,10 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     private var cursor = CGPoint(x: 400, y: 400)
 
+    private var option = false
     private func post(_ type: CGEventType) {
         let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: cursor, mouseButton: .left)
-        e?.flags = [] // Otherwise the last shortcut's modifiers stay held, and Finder copies.
+        e?.flags = option ? .maskAlternate : [] // Otherwise the last shortcut's modifiers stay held, and Finder copies.
         e?.post(tap: .cghidEventTap)
     }
     private func press() async { post(.leftMouseDown); await pause(60) }

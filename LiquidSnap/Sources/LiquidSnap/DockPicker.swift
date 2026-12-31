@@ -69,6 +69,7 @@ final class DockPicker {
         guard preferences.dropIntoWindows else { return }
         holding = true
         if visit != nil { return }
+        bead?.pointer(at: p, space)
         if isNearDock(p) { askDock() } else if hovered != nil || panel != nil || dwell.deadline != nil { hovered = nil; rest() }
         lean(p)
     }
@@ -76,13 +77,13 @@ final class DockPicker {
     func released() {
         guard holding else { return } // A plain click is for the drop it is on.
         holding = false; inside = nil
-        dropBead()
-        // Let go on an icon or beside the windows: nothing is left out. The drop itself comes just after.
-        if panel != nil {
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(150))
-                if visit == nil, !holding { close() }
-            }
+        // Let go on an icon or beside the windows: nothing is left out. The drop itself comes just
+        // after, later still on a slow Mac.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            if holding { return }
+            dropBead()
+            if panel != nil, visit == nil { close() }
         }
         dwell.reset(); timer?.cancel(); hovered = nil
     }
@@ -158,6 +159,17 @@ final class DockPicker {
         }
     }
 
+    /// Lies over the icon, or the Dock would spread out every window of the app a moment later.
+    /// Letting go on it still opens the file in the app.
+    private func cover(_ app: DockApp, in panel: MorphPanel) {
+        let zone = DropZone(frame: panel.local(app.frame.insetBy(dx: -4, dy: -4), space))
+        if app.url.lastPathComponent != "Finder.app" { // Finder's icon takes no files.
+            zone.accepts = { _ in .generic }
+            zone.onDropURLs = { urls in NSWorkspace.shared.open(urls, withApplicationAt: app.url, configuration: .init()) }
+        }
+        panel.setZone(zone)
+    }
+
     /// The glass comes up from the icon to meet the file.
     private func raiseBead(_ app: DockApp) {
         guard bead == nil, panel == nil, let screen = NSScreen.screens.first(where: { space.flip($0.frame).intersects(app.frame) }) else { return }
@@ -170,6 +182,8 @@ final class DockPicker {
         }
         new.add([Drop(look: preferences.look, radius: 13, from: new.local(CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16), space),
                       to: new.local(CGRect(x: out.x - 13, y: out.y - 13, width: 26, height: 26), space))])
+        cover(app, in: new)
+        new.pointer(at: Pointer.location, space)
         bead = new
     }
     private func dropBead() {
@@ -266,7 +280,6 @@ final class DockPicker {
         guard mine == generation, !choices.isEmpty, hovered == app || region.contains(Pointer.location) else { return }
         let icon = NSWorkspace.shared.icon(forFile: app.url.path)
 
-        dropBead()
         let panel = MorphPanel(screen: screen)
         panel.takesKeyboard = !holding
         panel.onKey = { [weak self] in self?.key($0) ?? false }
@@ -284,16 +297,8 @@ final class DockPicker {
         visible = cards; homes = cards.map(\.goal)
         updateRegion()
         panel.add(cards)
-        if holding, app.url.lastPathComponent != "Finder.app" {
-            // Over the icon, or the Dock would spread out every window of the app a moment later.
-            // Letting go on it still opens the file in the app.
-            let zone = DropZone(frame: panel.local(app.frame.insetBy(dx: -4, dy: -4), space))
-            zone.accepts = { _ in .generic }
-            zone.onDropURLs = { urls in NSWorkspace.shared.open(urls, withApplicationAt: app.url, configuration: .init()) }
-            panel.setZone(zone)
-        } else if holding {
-            panel.setZone(DropZone(frame: panel.local(app.frame.insetBy(dx: -4, dy: -4), space))) // Finder's icon takes no files.
-        }
+        if holding { cover(app, in: panel) }
+        dropBead()
         if !holding { panel.pointer(at: Pointer.location, space) } // The file must reach what is below.
         cards.first?.view.isSelected = true
 

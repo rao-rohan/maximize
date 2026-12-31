@@ -62,8 +62,10 @@ final class FolderColumns {
         timer?.cancel()
         hover.reset(); under = nil
         // The drop itself arrives through the column. This is for a drag that ended elsewhere.
+        // On a slow Mac it can take a while to arrive.
+        let over = region.contains(Pointer.location) || cover != nil
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
+            try? await Task.sleep(for: .milliseconds(over ? 900 : 150))
             if isDropping, NSEvent.pressedMouseButtons == 0 { close(); files = [] }
             uncover()
         }

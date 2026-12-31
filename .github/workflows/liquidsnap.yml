@@ -110,6 +110,23 @@ jobs:
           kill $app $extra; sleep 1
           echo "screenshot location afterwards: $(defaults read com.apple.screencapture location 2>&1)"
           exit $status
+      - name: The rest of joining windows
+        if: always()
+        timeout-minutes: 5
+        run: |
+          bin="$(swift build -c release --show-bin-path)/LiquidSnap"
+          defaults delete LiquidSnap frames 2>/dev/null || true
+          LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 > out/app-more.log 2>&1 & app=$!
+          sleep 4
+          screencapture -v -V 100 -x out/more.mov & recorder=$!
+          sleep 1
+          status=0
+          perl -e 'alarm 150; exec @ARGV' "$bin" --drive-more > out/more.log 2>&1 || status=$?
+          cat out/more.log; echo ---; cat out/app-more.log
+          (sleep 60; kill -INT $recorder 2>/dev/null) & wait $recorder || true
+          kill -0 $app || { echo "app crashed"; status=1; }
+          kill $app
+          exit $status
       - name: Pictures of the settings
         if: always()
         timeout-minutes: 3
