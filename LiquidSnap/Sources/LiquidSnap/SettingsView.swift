@@ -352,14 +352,12 @@ private struct LookTile: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let back = Backdrop()
         let glass = GlassView(look: look, radius: 14)
-        glass.frame = CGRect(x: 26, y: 20, width: 88, height: 44)
-        glass.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
-        back.frame = CGRect(x: 0, y: 0, width: 140, height: 84)
         back.addSubview(glass)
         return back
     }
     func updateNSView(_ view: NSView, context: Context) {}
     private final class Backdrop: NSView {
+        override func layout() { super.layout(); subviews.first?.frame = bounds.insetBy(dx: bounds.width * 0.2, dy: bounds.height * 0.24) }
         override func draw(_ dirtyRect: NSRect) {
             NSGradient(colors: [.systemIndigo, .systemPink, .systemOrange])?.draw(in: bounds, angle: 35)
             NSColor.white.withAlphaComponent(0.55).setFill()

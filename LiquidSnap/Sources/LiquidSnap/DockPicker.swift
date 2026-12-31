@@ -74,6 +74,7 @@ final class DockPicker {
     }
 
     func released() {
+        guard holding else { return } // A plain click is for the drop it is on.
         holding = false; inside = nil
         dropBead()
         if panel != nil { close() } // Let go on an icon or beside the windows: nothing is left out.

@@ -283,7 +283,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             func walk(_ e: AXUIElement, _ depth: Int) {
                 guard depth < 12 else { return }
                 if (try? AXWindow.copy(e, kAXRoleAttribute)) as? String == role,
-                   let label = (try? AXWindow.copy(e, kAXDescriptionAttribute)) as? String, let f = try? AXWindow.frame(of: e) {
+                   let label = [kAXDescriptionAttribute, kAXValueAttribute].lazy.compactMap({ (try? AXWindow.copy(e, $0)) as? String }).first(where: { !$0.isEmpty }), let f = try? AXWindow.frame(of: e) {
                     found.append((label, f))
                     return
                 }
@@ -346,13 +346,13 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await press()
             await pause(150)
             await drag(by: CGPoint(x: c.midX - f.midX, y: c.midY - f.midY), seconds: 0.9)
-            await pause(1300)
+            await hover(1300)
             return true
         }
         func steer(_ name: String, settle: Int = 900) async -> Bool {
             guard let r = await buttonNamed(name) else { check(false, "\(name) is offered: \(await buttons().map(\.label))"); return false }
             await drag(by: CGPoint(x: r.midX - cursor.x, y: r.midY - cursor.y), seconds: 0.5)
-            await pause(settle)
+            await hover(settle)
             return true
         }
         guard await hold("Invoice 12.pdf") else { return }
@@ -504,12 +504,12 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await press()
         await pause(150)
         await drag(by: CGPoint(x: icon.midX - source.midX, y: icon.midY - source.midY), seconds: 1)
-        await pause(1500)
+        await hover(1500)
         let cards = await cards()
         check(cards.contains { $0.label.hasPrefix("Inbox") }, "resting a file on the Dock brings the app's windows: \(cards.map(\.label))")
         if let card = cards.first(where: { $0.label.hasPrefix("Inbox") }) {
             await drag(by: CGPoint(x: card.frame.midX - cursor.x, y: card.frame.midY - cursor.y), seconds: 0.7)
-            await pause(1800)
+            await hover(1800)
             let f = frame(inbox)
             check(f != nil, "slowing down in one opens the real window")
             if let f { await drag(by: CGPoint(x: f.midX + 60 - cursor.x, y: f.midY + 40 - cursor.y), seconds: 0.6); await pause(800) }
@@ -693,6 +693,18 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         guard let f = frame(w) else { return }
         await move(to: CGPoint(x: f.maxX - 60, y: f.minY + 9), seconds: 0.4)
         await press()
+    }
+
+    /// Holds something almost still. A real hand is never quite still, and macOS only looks for
+    /// what is under a held file when the pointer moves.
+    private func hover(_ ms: Int) async {
+        let until = clock.now + .milliseconds(ms), at = cursor
+        var right = true
+        while clock.now < until {
+            cursor = CGPoint(x: at.x + (right ? 1 : 0), y: at.y); right.toggle()
+            post(.leftMouseDragged)
+            await pause(40)
+        }
     }
 
     private func move(to p: CGPoint, seconds: Double) async { await travel(to: p, seconds, .mouseMoved) }

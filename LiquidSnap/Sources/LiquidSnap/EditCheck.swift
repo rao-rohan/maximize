@@ -165,8 +165,11 @@ enum EditCheck {
         guard writer.status == .completed else { print("note  the test video could not be written"); throw writer.error ?? EditError.failed }
         let mix = AVMutableComposition()
         for (source, type) in [(raw, AVMediaType.video), (sound, .audio)] {
-            guard let source, let track = try await AVURLAsset(url: source).loadTracks(withMediaType: type).first else { continue }
+            guard let source else { continue }
+            let asset = AVURLAsset(url: source) // A track is no use once its asset is gone.
+            guard let track = try await asset.loadTracks(withMediaType: type).first else { continue }
             try mix.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)?.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: Int64(seconds), timescale: 1)).intersection(try await track.load(.timeRange)), of: track, at: .zero)
+            withExtendedLifetime(asset) {}
         }
         guard let session = AVAssetExportSession(asset: mix, presetName: AVAssetExportPresetPassthrough) else { throw EditError.failed }
         session.outputURL = url; session.outputFileType = .mov
