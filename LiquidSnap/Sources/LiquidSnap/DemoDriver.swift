@@ -96,6 +96,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         check(m3.width > m2.width + 20, "divider widened main: \(m2.width) to \(m3.width)")
         check(abs(s3.minX - m3.maxX - 10) <= 12 && abs(t3.minX - s3.minX) <= 1, "stack followed the divider: \(s3) \(t3)")
 
+        let (m4, s4, t4) = await joinedWindows(main, second, third, m3)
         // Yellow button collapses all three.
         if let button = await AXQueues.run(pid: main.pid, { main.minimizeButtonFrame() }) {
             await move(to: CGPoint(x: button.midX, y: button.midY), seconds: 0.5)
@@ -116,7 +117,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         }
         // The Dock brings windows back one at a time, which takes over 4 s on a slow Mac.
         let asked = clock.now
-        func restored() -> Bool { frame(main) == m3 && frame(second) == s3 && frame(third) == t3 }
+        func restored() -> Bool { frame(main) == m4 && frame(second) == s4 && frame(third) == t4 }
         while !restored(), clock.now - asked < .seconds(10) { await pause(100) }
         check(restored(), "restore returns every window to its place")
         await pause(1500)
@@ -126,6 +127,57 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         }
         say("overlay panels on screen: \(leftover.count)")
         await dockPicker(main)
+    }
+
+    /// Moves the group by one window, stretches it by its glass, and tries another layout.
+    private func joinedWindows(_ main: AXWindow, _ second: AXWindow, _ third: AXWindow, _ start: CGRect) async -> (CGRect, CGRect, CGRect) {
+        func now() -> [CGRect] { [main, second, third].map { frame($0) ?? .null } }
+        let before = now()
+        await grab(second)
+        await drag(by: CGPoint(x: 60, y: 40), seconds: 0.9)
+        let during = now()
+        check(abs(during[0].minX - before[0].minX - 60) <= 25 && abs(during[0].minY - before[0].minY - 40) <= 25,
+              "the others follow while one is dragged: \(before[0].origin) to \(during[0].origin)")
+        await release()
+        await pause(1500)
+        let moved = now()
+        check(zip(before, moved).allSatisfy { abs($1.minX - $0.minX - 60) <= 2 && abs($1.minY - $0.minY - 40) <= 2 && $0.size == $1.size },
+              "the whole group moved by the same amount: \(moved)")
+
+        await move(to: CGPoint(x: moved[1].maxX + 5, y: moved[1].midY), seconds: 0.4)
+        await press()
+        await drag(by: CGPoint(x: 150, y: 0), seconds: 0.8)
+        await release()
+        await pause(1500)
+        let wide = now()
+        check(wide[0].width > moved[0].width + 30 && wide[1].width > moved[1].width + 20, "dragging the outer glass widens every window: \(wide.map(\.width))")
+        check(abs(wide[1].minX - wide[0].maxX - 10) <= 12, "and keeps them joined")
+
+        // Rest on the glass: the pill comes up. Open the layouts and choose Columns.
+        await move(to: CGPoint(x: wide[0].midX, y: wide[0].minY - 5), seconds: 0.5)
+        await pause(1300)
+        if let button = await buttons().first(where: { $0.label == "Layout" }) {
+            await click(button.frame)
+            await pause(900)
+            if let columns = await buttons().first(where: { $0.label == "Columns" }) {
+                await click(columns.frame)
+                await pause(2500)
+                let f = now()
+                check(f[0].minY == f[1].minY && abs(f[1].minY - f[2].minY) <= 1 && f.map(\.minX) == f.map(\.minX).sorted() && Set(f.map(\.minX)).count == 3,
+                      "the Columns layout puts them side by side: \(f)")
+            } else { check(false, "the layouts come up") }
+        } else { check(false, "pointing at the glass shows the pill") }
+        await move(to: CGPoint(x: 960, y: 960), seconds: 0.3)
+        await pause(800)
+        let end = now()
+        return (end[0], end[1], end[2])
+    }
+
+    private func click(_ r: CGRect) async {
+        await move(to: CGPoint(x: r.midX, y: r.midY), seconds: 0.4)
+        await pause(150)
+        await press()
+        await release()
     }
 
     // MARK: Dock picker
@@ -187,22 +239,35 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await move(to: CGPoint(x: icon.midX + 300, y: icon.minY - 500), seconds: 0.4)
         await pause(1500)
         check(await self.cards().isEmpty, "moving away tucks them back")
+
+        // A window on its own melts into the Dock and pours back out.
+        await AXQueues.run(pid: finder.pid) { library.raise() }
+        await pause(500)
+        guard let button = await AXQueues.run(pid: finder.pid, { library.minimizeButtonFrame() }) else { check(false, "it has a yellow button"); return }
+        await click(button)
+        await pause(2500)
+        check(frame(library) == nil, "a single window melts into the Dock")
     }
 
-    /// The drops as another app sees them, through Accessibility.
+    /// The Dock picker's drops.
     private func cards() async -> [(label: String, frame: CGRect, shown: Bool)] {
+        await buttons().filter { $0.frame.width > 150 }.map { ($0.label, $0.frame, $0.frame.height > 100) }
+    }
+
+    /// Every button LiquidSnap shows, as another app sees them, through Accessibility.
+    private func buttons() async -> [(label: String, frame: CGRect)] {
         let me = ProcessInfo.processInfo.processIdentifier
         let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         guard let pid = list.first(where: { $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowOwnerPID as String] as? Int32 != me })?[kCGWindowOwnerPID as String] as? Int32 else { return [] }
         return await AXQueues.run(pid: pid) {
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 2)
-            var found: [(String, CGRect, Bool)] = []
+            var found: [(String, CGRect)] = []
             func walk(_ e: AXUIElement, _ depth: Int) {
                 guard depth < 12 else { return }
                 if (try? AXWindow.copy(e, kAXRoleAttribute)) as? String == kAXButtonRole,
                    let label = (try? AXWindow.copy(e, kAXDescriptionAttribute)) as? String, let f = try? AXWindow.frame(of: e) {
-                    if f.width > 150 { found.append((label, f, f.height > 100)) }
+                    found.append((label, f))
                     return
                 }
                 for child in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] { walk(child, depth + 1) }

@@ -22,7 +22,7 @@ public struct DropGrid: Equatable, Sendable {
         let size = CGSize(width: CGFloat(columns) * (card.width + gap) - gap, height: CGFloat(rows) * (card.height + gap) - gap)
         var origin: CGPoint
         switch side {
-        case .bottom: origin = CGPoint(x: icon.midX - size.width / 2, y: icon.minY - gap * 1.5 - size.height)
+        case .bottom: origin = CGPoint(x: icon.midX - size.width / 2, y: icon.minY - gap - 28 - size.height) // Clear of the Dock's own label.
         case .left: origin = CGPoint(x: icon.maxX + gap * 1.5, y: icon.midY - size.height / 2)
         case .right: origin = CGPoint(x: icon.minX - gap * 1.5 - size.width, y: icon.midY - size.height / 2)
         }

@@ -6,7 +6,7 @@ import Foundation
 public typealias WindowKey = UInt32
 
 /// The edge of the target window that the dragged window approaches.
-public enum SnapEdge: String, Sendable { case left, right, bottom }
+public enum SnapEdge: String, Sendable { case left, right, top, bottom }
 
 public struct SnapCandidate: Equatable, Sendable {
     public let target: WindowKey
@@ -21,7 +21,7 @@ public struct SnapEngine: Sendable {
     /// A bridge breaks at this multiple of the distance at which it forms, so it can't flicker.
     public var releaseFactor: CGFloat = 1.3
     public var maximumOverlap: CGFloat = 40
-    /// How far up a stackable target a window may be dropped to go below it, as a fraction of the
+    /// How far over a stackable target a window may be dropped to go below or above it, as a fraction of the
     /// target's height. The system stops windows short of the screen's bottom, so there is often
     /// no way to bring one fully below a tall target.
     public var stackOverlap: CGFloat = 0.5
@@ -37,11 +37,11 @@ public struct SnapEngine: Sendable {
     ///   - stackable: targets that accept a window dropped over their lower part.
     @discardableResult
     public mutating func update(
-        dragged: CGRect, targets: [WindowKey: CGRect], edges: (WindowKey) -> [SnapEdge] = { _ in [.left, .right, .bottom] },
+        dragged: CGRect, targets: [WindowKey: CGRect], edges: (WindowKey) -> [SnapEdge] = { _ in [.left, .right, .top, .bottom] },
         stackable: Set<WindowKey> = []
     ) -> SnapCandidate? {
         func allowedOverlap(_ key: WindowKey, _ frame: CGRect, _ edge: SnapEdge) -> CGFloat {
-            edge == .bottom && stackable.contains(key) ? max(maximumOverlap, frame.height * stackOverlap) : maximumOverlap
+            (edge == .bottom || edge == .top) && stackable.contains(key) ? max(maximumOverlap, frame.height * stackOverlap) : maximumOverlap
         }
         if let held = current, let frame = targets[held.target], edges(held.target).contains(held.edge),
            let d = Self.distance(dragged, frame, held.edge, overlap: 0.15),
@@ -75,10 +75,10 @@ public struct SnapEngine: Sendable {
             let shared = min(a.maxY, target.maxY) - max(a.minY, target.minY)
             guard shared >= minimum * min(a.height, target.height) else { return nil }
             return edge == .right ? a.minX - target.maxX : target.minX - a.maxX
-        case .bottom:
+        case .top, .bottom:
             let shared = min(a.maxX, target.maxX) - max(a.minX, target.minX)
             guard shared >= minimum * min(a.width, target.width) else { return nil }
-            return a.minY - target.maxY
+            return edge == .bottom ? a.minY - target.maxY : target.minY - a.maxY
         }
     }
 

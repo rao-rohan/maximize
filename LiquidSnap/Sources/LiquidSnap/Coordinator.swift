@@ -16,6 +16,7 @@ final class Coordinator {
         var saved: [WindowKey: CGImage] = [:]
         var isVisible = false, isCollapsed = false
         var presence = 0.0
+        var frameID: UUID?
         init(_ group: SnapGroup, displayID: CGDirectDisplayID) {
             self.group = group; self.displayID = displayID; actual = group.frames
         }
@@ -35,6 +36,9 @@ final class Coordinator {
         var ineligible: Set<WindowKey> = []
         /// The bridge on screen. It eases towards the engine's answer, so it can't pop.
         var shown: (target: WindowKey, frame: CGRect, strength: Double)?
+        /// Whether a quick pull freed the window from its group. Nil until that is clear.
+        var freed: Bool?
+        var pull = PullDetector()
         var preparing: (target: WindowKey, task: Task<Shots?, Never>)?
         init(_ window: ListedWindow, stages: [CGDirectDisplayID: Stage], option: Bool, tuning: Tuning) {
             self.window = window; displays = stages; frame = window.frame; self.option = option
@@ -48,6 +52,10 @@ final class Coordinator {
     var tuning = Tuning() {
         didSet { for s in stages.values { s.tuning = tuning; s.wake() } }
     }
+    var preferences = Preferences() { didSet { pill.look = preferences.look; refreshVisibility() } }
+    let frames = FrameStore()
+    /// The Dock icon under the pointer, if any.
+    var dockApp: () -> DockApp? = { nil }
     var isEnabled = true { didSet { if !isEnabled { drag = nil }; updateDividers() } }
 
     private var stages: [CGDirectDisplayID: Stage] = [:]
@@ -56,6 +64,14 @@ final class Coordinator {
     private var radii: [WindowKey: CGFloat] = [:] // Measured from captures.
     private var drag: Drag?
     private var dividerDrag: (box: Box, start: SnapGroup)?
+    private var followed: Box? // Its other windows are following a drag.
+    private var oldSizes: [WindowKey: CGSize] = [:]
+    private let pill = GroupPill()
+    private var pillDwell = Dwell<WindowKey>(delay: 0.3, grace: 0.35)
+    private var pillTimer: Task<Void, Never>?
+    private var pillBox: Box?
+    private var singleButtons: [WindowKey: CGRect] = [:]
+    private var lastButtonCheck = 0.0
     private var dividers: [DividerPanel] = []
     private var collapse: Collapse?
     private var undoSteps: [UndoStep] = []
@@ -63,7 +79,7 @@ final class Coordinator {
     private let events = WindowEvents()
     private let clicks = ClickTap()
     private var monitors: [Any] = []
-    private var pendingFrames: [WindowKey: CGRect] = [:]
+    private var pendingFrames: [WindowKey: (frame: CGRect, sizeToo: Bool)] = [:]
     private var movingLive: Set<WindowKey> = []
     private var wallpaperDate = Date.distantPast
     private var space: ScreenSpace { ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0) }
@@ -99,8 +115,12 @@ final class Coordinator {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.rebuildStages() }
         }
+        events.focusChanged = { [weak self] in self?.refreshSoon() }
         events.handler = { [weak self] in self?.windowEvent($0, $1) }
-        clicks.intercept = { [weak self] in self?.interceptMinimize($0) ?? false }
+        clicks.intercept = { [weak self] p in
+            guard let self else { return false }
+            return self.interceptMinimize(p) || self.interceptDock(p)
+        }
     }
 
     private func rebuildStages() {
@@ -149,7 +169,7 @@ final class Coordinator {
             box.presence = Self.ease(box.presence, goal, dt, 0.06)
             if box.presence != goal { animating = true }
             guard box.presence > 0 else { continue }
-            if dividerDrag?.box === box { trackActualFrames(box); animating = true }
+            if dividerDrag?.box === box || followed === box { trackActualFrames(box); animating = true }
             for key in box.group.keys {
                 guard let f = frame(key, box) else { continue }
                 scene.windows.append(.init(frame: f, radius: acting[key].map { CGFloat($0.radius.value) } ?? radius(key), presence: box.presence))
@@ -240,13 +260,14 @@ final class Coordinator {
             else if hypot(now.frame.minX - start.minX, now.frame.minY - start.minY) > 3 { drag.mode = .moving }
         }
         guard drag.mode != .undecided else { return }
-        if let own = box(with: now.key) { own.isVisible = false; clearDividers() }
-        guard drag.mode == .moving, let stage = stage(for: now.frame) else { return }
+        let own = box(with: now.key)
+        if own != nil { clearDividers(); closePill() }
+        guard drag.mode == .moving, let stage = stage(for: now.frame) else { own?.isVisible = false; return }
         drag.stage = stage
+        if let own { leadGroup(own, drag, now.frame, stage); return }
 
-        let member = box(with: now.key) != nil
         var targets: [WindowKey: CGRect] = [:]
-        if !member, !drag.option {
+        if !drag.option {
             var front: [CGRect] = []
             for w in list where w.key != now.key {
                 if w.frame.width >= 200, w.frame.height >= 120, !drag.ineligible.contains(w.key), stage === self.stage(for: w.frame),
@@ -255,7 +276,7 @@ final class Coordinator {
             }
         }
         let candidate = drag.engine.update(dragged: now.frame, targets: targets, edges: { [self] key in
-            box(with: key)?.group.openEdges(of: key) ?? [.left, .right, .bottom]
+            box(with: key)?.group.openEdges(of: key) ?? [.left, .right, .top, .bottom]
         }, stackable: Set(targets.keys.filter { box(with: $0) != nil }))
         // Another window dragged across a group would sit under its rim, so hide the rim.
         for b in boxes where !b.group.contains(now.key) && b.isVisible {
@@ -270,6 +291,20 @@ final class Coordinator {
             if drag.preparing?.target != candidate.target { prepare(drag, target: candidate.target, list: list, stage: stage) }
         }
         if drag.shown != nil { stage.wake() }
+    }
+
+    /// Moves a group's other windows along with the one being dragged. The dragged one belongs to
+    /// the system until the mouse is released, so it is never touched here.
+    private func leadGroup(_ box: Box, _ drag: Drag, _ frame: CGRect, _ stage: Stage) {
+        let start = drag.window.frame, d = CGPoint(x: frame.minX - start.minX, y: frame.minY - start.minY)
+        if drag.freed == nil {
+            drag.freed = drag.option ? true : drag.pull.update(distance: hypot(d.x, d.y), at: ProcessInfo.processInfo.systemUptime)
+        }
+        guard let freed = drag.freed else { return }
+        if freed { box.isVisible = false; followed = nil; stage.wake(); return }
+        followed = box
+        for (key, r) in box.group.frames where key != drag.window.key { moveLive(key, to: r.offsetBy(dx: d.x, dy: d.y), sizeToo: false) }
+        stage.wake()
     }
 
     /// Starts the slow work while the bridge is forming, so release can animate at once.
@@ -292,12 +327,13 @@ final class Coordinator {
         guard let drag else { return }
         self.drag = nil
         defer { refreshSoon() }
+        if drag.mode == .undecided, let own = box(with: drag.window.key) { bringForward(own, last: drag.window.key) }
         if drag.shown != nil, let stage = drag.stage { log("bridge \(stage.frameReport)") }
         guard drag.mode != .undecided else { return }
         if let own = box(with: drag.window.key) {
             perform { [self] in
                 if drag.mode == .resizing { await followResize(own, key: drag.window.key, frame: drag.frame) }
-                else if drag.option { await detach(drag.window.key, from: own) }
+                else if drag.option || drag.freed == true { await free(drag.window.key, from: own) }
                 else { await followMove(own, key: drag.window.key, frame: drag.frame) }
             }
             return
@@ -327,8 +363,10 @@ final class Coordinator {
         let existing = box(with: candidate.target)
         let box = existing ?? Box(SnapGroup(key: candidate.target, frame: targetFrame, gap: tuning.gap), displayID: stage.displayID)
         guard let joined = box.group.adding(key, size: drag.frame.size, to: candidate.target, edge: candidate.edge, visible: visibleArea(stage)) else {
-            log("no room to snap"); stage.wake(); return
+            await sendBack(drag, stage); return
         }
+        guard joined.keys.count <= limit(on: stage) else { await sendBack(drag, stage); return }
+        for (k, size) in [(key, drag.frame.size), (candidate.target, targetFrame.size)] where oldSizes[k] == nil { oldSizes[k] = size }
         var frames = box.actual
         frames[key] = drag.frame
         remember(UndoStep(frames: frames, box: box, previous: existing?.group))
@@ -343,6 +381,43 @@ final class Coordinator {
             if let button = await AXQueues.run(pid: w.pid, { w.minimizeButtonFrame() }) {
                 box.minimizeButtons[k] = button.offsetBy(dx: -origin.x, dy: -origin.y)
             }
+        }
+    }
+
+    private func limit(on stage: Stage) -> Int {
+        preferences.joinLimit > 0 ? preferences.joinLimit : JoinLimit.automatic(width: stage.displayFrame.width)
+    }
+
+    /// Returns a window that can't join to where it was picked up.
+    private func sendBack(_ drag: Drag, _ stage: Stage) async {
+        log("no room to snap")
+        stage.wake()
+        guard let window = windows[drag.window.key] else { return }
+        let to = drag.window.frame, from = drag.frame, visible = visibleArea(stage)
+        _ = await AXQueues.run(pid: window.pid) { FrameApplier.apply(target: to, original: from, visible: visible, to: window) }
+        Note.show(String(localized: "There’s no room for one more here"), look: preferences.look, seconds: 3)
+    }
+
+    /// Takes a window out and gives it the size it had before it joined.
+    private func free(_ key: WindowKey, from box: Box) async {
+        log("free")
+        if let window = windows[key], let size = oldSizes[key] { await AXQueues.run(pid: window.pid) { try? window.setSize(size) } }
+        oldSizes[key] = nil
+        await detach(key, from: box)
+    }
+
+    /// Clicking one window of a group brings the covered ones forward too.
+    private func bringForward(_ box: Box, last: WindowKey) {
+        let list = ListedWindow.current(), keys = box.group.keys
+        guard box.group.keys.count > 1, list.prefix(keys.count).contains(where: { !keys.contains($0.key) }) else { return }
+        perform { [self] in
+            // The clicked one last, so it keeps the keyboard.
+            for key in keys.filter({ $0 != last }) + [last] {
+                guard let window = windows[key] else { continue }
+                await AXQueues.run(pid: window.pid) { window.raise() }
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            log("brought forward")
         }
     }
 
@@ -459,7 +534,12 @@ final class Coordinator {
         remember(UndoStep(frames: box.actual, box: box, previous: box.group))
         box.group.rect = box.group.rect.offsetBy(dx: frame.minX - old.minX, dy: frame.minY - old.minY)
         box.actual[key] = frame
-        await arrange(box, stage: stage, shots: await capture(box.group.keys, region: stage.displayFrame, stage: stage))
+        while !movingLive.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        trackActualFrames(box)
+        followed = nil
+        // Usually the others are already there. Only a move the group can't follow needs animating.
+        let near = box.group.frames.allSatisfy { k, f in box.actual[k].map { hypot($0.minX - f.minX, $0.minY - f.minY) < 40 } ?? false }
+        await arrange(box, stage: stage, shots: near ? nil : await capture(box.group.keys, region: stage.displayFrame, stage: stage))
     }
 
     private func followResize(_ box: Box, key: WindowKey, frame: CGRect) async {
@@ -472,6 +552,7 @@ final class Coordinator {
 
     private func detach(_ key: WindowKey, from box: Box) async {
         remember(UndoStep(frames: box.actual, box: box, previous: box.group))
+        followed = nil
         guard let rest = box.group.removing(key) else { boxes.removeAll { $0 === box }; wakeAll(); return }
         box.group = rest
         box.actual[key] = nil
@@ -506,7 +587,7 @@ final class Coordinator {
         case .minimized: refreshSoon()
         case .restored:
             guard box.isCollapsed, !busy else { return }
-            perform { [self] in await setMinimized(false, box); box.isCollapsed = false }
+            perform { [self] in await setMinimized(false, box); box.isCollapsed = false; forgetSingle(box) }
         }
     }
 
@@ -535,10 +616,11 @@ final class Coordinator {
                     if front.contains(where: { $0.intersects(w.frame.insetBy(dx: 2, dy: 2)) }) { covered = true }
                 } else { front.append(w.frame) }
             }
-            box.isVisible = found == keys.count && !covered && !box.isCollapsed
+            box.isVisible = found == keys.count && keys.count > 1 && !covered && !box.isCollapsed
         }
-        clicks.isEnabled = isEnabled && boxes.contains { $0.isVisible }
+        updateClicks()
         updateDividers()
+        updatePersistentPill()
         wakeAll()
     }
 
@@ -553,24 +635,39 @@ final class Coordinator {
             for (divider, rect) in box.group.dividers {
                 var vertical = false
                 if case .column = divider { vertical = true }
-                let panel = DividerPanel(vertical: vertical) { [weak self, weak box] phase, delta in
-                    if let self, let box { self.dragDivider(divider, of: box, phase, by: delta) }
+                addHandle(rect, vertical ? .resizeLeftRight : .resizeUpDown, box) { [weak self, weak box] phase, d in
+                    if let self, let box { self.dragDivider(box, phase) { $0.moving(divider, by: vertical ? d.x : d.y, minimums: box.minimums) } }
                 }
-                panel.setFrame(space.flip(rect), display: true)
-                panel.orderFrontRegardless()
-                dividers.append(panel)
+            }
+            guard let stage = stages[box.displayID] else { continue }
+            let visible = visibleArea(stage)
+            for (sides, rect) in DividerPanel.outline(of: box.group.rect) {
+                addHandle(rect, DividerPanel.cursor(for: sides), box) { [weak self, weak box] phase, d in
+                    if let self, let box { self.dragDivider(box, phase) { $0.stretching(sides, by: d, minimums: box.minimums, visible: visible) } }
+                }
             }
         }
     }
 
-    private func dragDivider(_ divider: SnapGroup.Divider, of box: Box, _ phase: NSEvent.Phase, by delta: CGFloat) {
+    private func addHandle(_ rect: CGRect, _ cursor: NSCursor, _ box: Box, drag: @escaping (NSEvent.Phase, CGPoint) -> Void) {
+        let panel = DividerPanel(cursor: cursor, actions: .init(
+            drag: drag,
+            doubleClick: { [weak self, weak box] in if let box { self?.part(box) } },
+            menu: { [weak self, weak box] in box.flatMap { self?.menu(for: $0) } }))
+        panel.setFrame(space.flip(rect), display: true)
+        panel.orderFrontRegardless()
+        dividers.append(panel)
+    }
+
+    private func dragDivider(_ box: Box, _ phase: NSEvent.Phase, _ change: (SnapGroup) -> SnapGroup) {
         if phase == .began {
             guard !busy else { return }
+            closePill()
             remember(UndoStep(frames: box.actual, box: box, previous: box.group))
             dividerDrag = (box, box.group)
         }
         guard let start = dividerDrag?.start, dividerDrag?.box === box else { return }
-        box.group = start.moving(divider, by: delta, minimums: box.minimums)
+        box.group = change(start)
         stages[box.displayID]?.wake()
         for (key, frame) in box.group.frames { moveLive(key, to: frame) }
         if phase == .ended {
@@ -583,14 +680,14 @@ final class Coordinator {
     }
 
     /// Sends only the newest frame, so a slow app skips steps instead of falling behind.
-    private func moveLive(_ key: WindowKey, to frame: CGRect) {
-        pendingFrames[key] = frame
+    private func moveLive(_ key: WindowKey, to frame: CGRect, sizeToo: Bool = true) {
+        pendingFrames[key] = (frame, sizeToo)
         guard let window = windows[key], movingLive.insert(key).inserted else { return }
         Task { @MainActor [self] in
             while let next = pendingFrames.removeValue(forKey: key) {
                 await AXQueues.run(pid: window.pid) {
-                    try? window.setPosition(next.origin)
-                    try? window.setSize(next.size)
+                    try? window.setPosition(next.frame.origin)
+                    if next.sizeToo { try? window.setSize(next.frame.size) }
                 }
             }
             movingLive.remove(key)
@@ -603,14 +700,259 @@ final class Coordinator {
 
     // MARK: Collapsing into the Dock
 
+    private func updateClicks() {
+        clicks.isEnabled = isEnabled && (boxes.contains { $0.isVisible } || overSingleButton || (dockApp() != nil && boxes.contains { $0.isCollapsed }))
+    }
+    private var overSingleButton = false
+
     private func interceptMinimize(_ point: CGPoint) -> Bool {
-        guard isEnabled, !busy, let top = ListedWindow.current().first(where: { $0.frame.contains(point) }),
-              let box = box(with: top.key), box.isVisible,
-              let button = box.minimizeButtons[top.key]?.offsetBy(dx: top.frame.minX, dy: top.frame.minY),
-              button.contains(point) else { return false }
+        guard isEnabled, !busy, let top = ListedWindow.current().first(where: { $0.frame.contains(point) }) else { return false }
+        func hit(_ button: CGRect?) -> Bool { button?.offsetBy(dx: top.frame.minX, dy: top.frame.minY).contains(point) ?? false }
+        if let box = box(with: top.key) {
+            guard box.isVisible, hit(box.minimizeButtons[top.key]) else { return false }
+            perform { [self] in await collapse(box) }
+            return true
+        }
+        guard preferences.melt, hit(singleButtons[top.key]), windows[top.key] != nil, let stage = stage(for: top.frame) else { return false }
+        let box = Box(SnapGroup(key: top.key, frame: top.frame, gap: tuning.gap), displayID: stage.displayID)
+        boxes.append(box)
+        if let w = windows[top.key] { events.watch(w, key: top.key) }
         perform { [self] in await collapse(box) }
         return true
     }
+
+    /// A click on the Dock icon of an app whose windows melted pours them back out.
+    private func interceptDock(_ point: CGPoint) -> Bool {
+        guard isEnabled, !busy, let app = dockApp(), app.frame.contains(point),
+              let box = boxes.last(where: { b in b.isCollapsed && b.group.keys.contains { windows[$0]?.appName == app.name } }),
+              !ListedWindow.current().contains(where: { $0.appName == app.name }) else { return false }
+        perform { [self] in await expand(box) }
+        return true
+    }
+
+    /// Follows the pointer for the group's name and for the yellow button of a single window.
+    func pointerMoved(_ p: CGPoint) {
+        pill.pointerMoved(p)
+        guard isEnabled, drag == nil, dividerDrag == nil, !busy else { return }
+        restOnGlass(p)
+        let now = ProcessInfo.processInfo.systemUptime
+        guard preferences.melt, now - lastButtonCheck > 0.05 else { return }
+        lastButtonCheck = now
+        let top = ListedWindow.current().first { $0.frame.contains(p) }
+        let near = top.map { p.x - $0.frame.minX < 110 && p.y - $0.frame.minY < 60 } ?? false
+        overSingleButton = near && top.map { singleButtons[$0.key] != nil } ?? false
+        updateClicks()
+        guard near, let top, singleButtons[top.key] == nil, box(with: top.key) == nil else { return }
+        singleButtons[top.key] = .null // Asked once per window.
+        Task { @MainActor in
+            let found = await AXQueues.run(pid: top.pid) { () -> (AXWindow, CGRect)? in
+                guard let w = AXWindow.find(top.key, pid: top.pid, appName: top.appName), let b = w.minimizeButtonFrame(), let f = try? w.readFrame() else { return nil }
+                return (w, b.offsetBy(dx: -f.minX, dy: -f.minY))
+            }
+            guard let (window, button) = found else { return }
+            windows[top.key] = windows[top.key] ?? window
+            singleButtons[top.key] = button
+            overSingleButton = true
+            updateClicks()
+        }
+    }
+
+    // MARK: Names, layouts and saved frames
+
+    private func restOnGlass(_ p: CGPoint) {
+        guard preferences.frameName != .never || pill.isOpen else { return }
+        let on = boxes.first { b in
+            b.isVisible && (DividerPanel.outline(of: b.group.rect).map(\.1) + b.group.dividers.values).contains { $0.contains(p) }
+        }
+        guard on != nil || pill.isOpen || pillDwell.deadline != nil else { return }
+        let inside = pill.isOpen && pill.region.contains(p)
+        switch pillDwell.update(on: on?.group.keys.first, inside: inside, at: ProcessInfo.processInfo.systemUptime) {
+        case .open: if let on { showPill(on, at: p) }
+        case .close: if !pill.isPersistent { closePill() }
+        case nil: break
+        }
+        pillTimer?.cancel()
+        guard let deadline = pillDwell.deadline else { return }
+        pillTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(max(0.005, deadline - ProcessInfo.processInfo.systemUptime)))
+            if !Task.isCancelled { self?.restOnGlass(Pointer.location) }
+        }
+    }
+
+    private func closePill() { pill.close(); pill.isPersistent = false; pillBox = nil; pillDwell.reset(); pillTimer?.cancel() }
+
+    private func updatePersistentPill() {
+        if let pillBox, !pillBox.isVisible { closePill() }
+        guard preferences.frameName == .always, !pill.isOpen, let box = boxes.first(where: { $0.isVisible && frames[$0.frameID] != nil }) else { return }
+        showPill(box, at: CGPoint(x: box.group.rect.midX, y: box.group.rect.minY))
+        pill.isPersistent = true
+    }
+
+    static func name(_ layout: SnapGroup.Layout, count: Int) -> String {
+        switch layout {
+        case .columns: String(localized: "Columns")
+        case .grid: count == 2 ? String(localized: "Rows") : String(localized: "Grid")
+        case .mainStack: String(localized: "Main + stack")
+        case .bento: String(localized: "Bento")
+        }
+    }
+
+    /// Layouts the windows fit, with the last used one in the big place.
+    private func layouts(_ box: Box) -> [GroupPill.Option] {
+        let keys = box.group.keys
+        let big = ListedWindow.current().first { keys.contains($0.key) }?.key ?? keys[0]
+        return SnapGroup.Layout.allCases.compactMap { layout in
+            box.group.arranged(layout, big: big, minimums: box.minimums).map {
+                GroupPill.Option(layout: layout, name: Self.name(layout, count: keys.count), frames: Array($0.frames.values))
+            }
+        }
+    }
+
+    private func showPill(_ box: Box, at p: CGPoint) {
+        guard let stage = stages[box.displayID], let screen = NSScreen.screens.first(where: { space.flip($0.frame) == stage.displayFrame }) else { return }
+        pillBox = box
+        pill.isPersistent = false
+        pill.onLayout = { [weak self, weak box] layout in if let self, let box { self.relayout(box, layout) } }
+        pill.onName = { [weak self, weak box] in
+            guard let self, let box else { return }
+            self.menu(for: box).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
+        pill.show(name: frames[box.frameID]?.name ?? String(localized: "Joined windows"), options: layouts(box), at: p, visible: visibleArea(stage), screen: screen)
+    }
+
+    private func relayout(_ box: Box, _ layout: SnapGroup.Layout) {
+        let keys = box.group.keys
+        let big = ListedWindow.current().first { keys.contains($0.key) }?.key ?? keys[0]
+        guard let next = box.group.arranged(layout, big: big, minimums: box.minimums), let stage = stages[box.displayID] else { return }
+        perform { [self] in
+            log("layout \(layout.rawValue)")
+            remember(UndoStep(frames: box.actual, box: box, previous: box.group))
+            clearDividers()
+            let shots = await capture(keys, region: stage.displayFrame, stage: stage)
+            box.group = next
+            await arrange(box, stage: stage, shots: shots)
+        }
+    }
+
+    private func part(_ box: Box) {
+        guard !busy else { return }
+        log("parted")
+        remember(UndoStep(frames: box.actual, box: box, previous: box.group))
+        closePill()
+        boxes.removeAll { $0 === box }
+        box.group.keys.forEach { oldSizes[$0] = nil }
+        refreshVisibility()
+    }
+
+    private func menu(for box: Box) -> NSMenu {
+        let menu = NSMenu()
+        if let saved = frames[box.frameID] {
+            menu.addItem(ActionItem(String(localized: "Update “\(saved.name)”")) { [weak self] in self?.save(box, id: saved.id, name: saved.name) })
+            menu.addItem(ActionItem(String(localized: "Rename…")) { [weak self] in
+                guard let self else { return }
+                Note.ask(String(localized: "Name this frame"), value: saved.name, look: self.preferences.look) { self.frames.rename(saved.id, to: $0); self.closePill() }
+            })
+            menu.addItem(ActionItem(String(localized: "Save as New…")) { [weak self] in self?.askToSave(box) })
+        } else {
+            menu.addItem(ActionItem(String(localized: "Save This Frame…")) { [weak self] in self?.askToSave(box) })
+        }
+        let others = frames.frames.filter { $0.id != box.frameID }
+        if !others.isEmpty {
+            menu.addItem(.separator())
+            for f in others { menu.addItem(ActionItem(f.name) { [weak self] in self?.open(f) }) }
+        }
+        menu.addItem(.separator())
+        let layoutMenu = NSMenu()
+        for option in layouts(box) { layoutMenu.addItem(ActionItem(option.name) { [weak self] in self?.relayout(box, option.layout) }) }
+        let item = NSMenuItem(title: String(localized: "Layout"), action: nil, keyEquivalent: "")
+        item.submenu = layoutMenu
+        menu.addItem(item)
+        menu.addItem(ActionItem(String(localized: "Part Windows")) { [weak self] in self?.part(box) })
+        return menu
+    }
+
+    private func askToSave(_ box: Box) {
+        Note.ask(String(localized: "Name this frame"), look: preferences.look) { [weak self] in self?.save(box, id: UUID(), name: $0) }
+    }
+
+    private func save(_ box: Box, id: UUID, name: String) {
+        guard let stage = stages[box.displayID] else { return }
+        var apps: [WindowKey: (bundleID: String, name: String)] = [:]
+        for key in box.group.keys {
+            guard let w = windows[key] else { continue }
+            apps[key] = (NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier ?? "", w.appName)
+        }
+        frames.save(SavedFrame(id: id, name: name, group: box.group, visible: visibleArea(stage), apps: apps))
+        box.frameID = id
+        closePill()
+        Note.show(String(localized: "Saved “\(name)”"), look: preferences.look, seconds: 2.5)
+    }
+
+    /// Brings a saved frame's apps back to their places, opening the ones that aren't running.
+    func open(_ saved: SavedFrame) {
+        closePill()
+        guard let stage = stage(for: CGRect(origin: Pointer.location, size: CGSize(width: 1, height: 1))) ?? stages.values.first else { return }
+        perform { [self] in
+            log("open frame with \(saved.slots.count) windows")
+            var found: [AXWindow?] = Array(repeating: nil, count: saved.slots.count)
+            func used(_ w: AXWindow) -> Bool { found.contains { $0?.windowID == w.windowID } }
+            func look() async {
+                for (i, slot) in saved.slots.enumerated() where found[i] == nil {
+                    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: slot.bundleID).first else { continue }
+                    let pid = app.processIdentifier, name = app.localizedName ?? slot.appName
+                    let all = await AXQueues.run(pid: pid) { AXWindow.windows(pid: pid, appName: name, minimizedToo: true) }
+                    found[i] = all.first { $0.windowID != nil && !$0.isMinimized && !used($0) } ?? all.first { $0.windowID != nil && !used($0) }
+                }
+            }
+            await look()
+            let asked = ContinuousClock.now
+            for (i, slot) in saved.slots.enumerated() where found[i] == nil {
+                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: slot.bundleID) else { continue }
+                let options = NSWorkspace.OpenConfiguration()
+                options.activates = false
+                NSWorkspace.shared.openApplication(at: url, configuration: options, completionHandler: nil)
+            }
+            while found.contains(where: { $0 == nil }), ContinuousClock.now - asked < .seconds(10) {
+                await wait(until: .now.advanced(by: .milliseconds(250)))
+                await look()
+            }
+            // They leave whatever group they were in.
+            let keys = found.map { $0?.windowID }
+            for key in keys.compactMap({ $0 }) {
+                guard let old = box(with: key) else { continue }
+                if let rest = old.group.removing(key) { old.group = rest; old.actual[key] = nil } else { boxes.removeAll { $0 === old } }
+            }
+            for w in found.compactMap({ $0 }) {
+                await AXQueues.run(pid: w.pid) { if w.isMinimized { w.setMinimized(false) }; w.raise() }
+            }
+            guard let group = saved.group(windows: keys, visible: visibleArea(stage), gap: tuning.gap) else {
+                Note.show(String(localized: "None of its apps opened"), look: preferences.look); return
+            }
+            let box = Box(group, displayID: stage.displayID)
+            let waiting = ContinuousClock.now
+            while ContinuousClock.now - waiting < .seconds(3) {
+                let list = ListedWindow.current()
+                for w in list where group.contains(w.key) { box.actual[w.key] = w.frame }
+                if Set(list.map(\.key)).isSuperset(of: group.keys) { break }
+                await wait(until: .now.advanced(by: .milliseconds(100)))
+            }
+            for w in found { if let w, let key = w.windowID { windows[key] = w; events.watch(w, key: key) } }
+            box.frameID = saved.id
+            boxes.append(box)
+            await arrange(box, stage: stage, shots: await capture(group.keys, region: stage.displayFrame, stage: stage))
+            for key in group.keys {
+                guard let w = windows[key], let origin = box.actual[key]?.origin else { continue }
+                if let b = await AXQueues.run(pid: w.pid, { w.minimizeButtonFrame() }) { box.minimizeButtons[key] = b.offsetBy(dx: -origin.x, dy: -origin.y) }
+            }
+            let missing = zip(saved.slots, found).filter { $0.1 == nil }.map(\.0.appName)
+            if !missing.isEmpty { Note.show(String(localized: "Didn’t open: \(missing.joined(separator: ", "))"), look: preferences.look) }
+        }
+    }
+
+    // MARK: Collapsing and restoring
+
+    /// A window that melted alone isn't a group once it is back.
+    private func forgetSingle(_ box: Box) { if box.group.keys.count == 1 { boxes.removeAll { $0 === box } } }
 
     func collapseFront() {
         guard let box = boxes.first(where: { $0.isVisible }) else { return }
@@ -683,7 +1025,7 @@ final class Coordinator {
     private func expand(_ box: Box) async {
         guard let stage = stages[box.displayID] else { return }
         log("expand")
-        defer { box.isCollapsed = false; box.saved = [:] }
+        defer { box.isCollapsed = false; box.saved = [:]; forgetSingle(box) }
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, box.group.keys.allSatisfy({ box.saved[$0] != nil }),
               let shots = await capture([], region: stage.displayFrame, stage: stage) else {
             await setMinimized(false, box); return

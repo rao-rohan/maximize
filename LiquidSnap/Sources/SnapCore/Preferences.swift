@@ -2,12 +2,18 @@ import Foundation
 
 public enum Look: String, Codable, CaseIterable, Sendable { case liquid, clear, frosted, smoke, paper, solid }
 
+public enum NameDisplay: String, Codable, CaseIterable, Sendable { case hover, always, never }
+
 /// Everything the user can switch. Saved as JSON.
 public struct Preferences: Codable, Equatable, Sendable {
     public var look = Look.liquid
     public var dockOnRest = true
     public var dockDelay = 0.25
     public var dockMinimized = true
+    /// 0 goes by the display's size.
+    public var joinLimit = 0
+    public var melt = true
+    public var frameName = NameDisplay.hover
 
     public init() {}
 

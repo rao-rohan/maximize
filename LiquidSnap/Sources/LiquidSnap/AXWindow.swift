@@ -31,8 +31,8 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
         return elements.compactMap { element in
             AXUIElementSetMessagingTimeout(element, messagingTimeout)
             let isMinimized = (try? copy(element, kAXMinimizedAttribute)) as? Bool == true
-            guard (try? copy(element, kAXSubroleAttribute)) as? String == kAXStandardWindowSubrole,
-                  minimizedToo || !isMinimized,
+            // Some apps stop calling a window standard while it is minimized.
+            guard isMinimized ? minimizedToo : (try? copy(element, kAXSubroleAttribute)) as? String == kAXStandardWindowSubrole,
                   fullScreenToo || (try? copy(element, "AXFullScreen")) as? Bool != true,
                   let frame = try? Self.frame(of: element) else { return nil }
             return AXWindow(

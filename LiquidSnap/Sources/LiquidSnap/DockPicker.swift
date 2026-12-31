@@ -28,7 +28,8 @@ final class DockPicker {
 
     var preferences = Preferences() { didSet { dwell.delay = preferences.dockDelay } }
     private var dwell = Dwell<URL>(delay: Preferences().dockDelay)
-    private var hovered: DockApp?
+    /// The app under the pointer in the Dock.
+    private(set) var hovered: DockApp?
     private var asking = false, askAgain = false
     private var timer: Task<Void, Never>?
     private var generation = 0
@@ -124,7 +125,7 @@ final class DockPicker {
         let pid = running.processIdentifier
         let choices = await choices(pid: pid, name: app.name)
         guard mine == generation, !choices.isEmpty, hovered == app || region.contains(Pointer.location) else { return }
-        let icon = running.icon
+        let icon = NSWorkspace.shared.icon(forFile: app.url.path)
 
         let panel = MorphPanel(screen: screen)
         panel.onKey = { [weak self] in self?.key($0) ?? false }

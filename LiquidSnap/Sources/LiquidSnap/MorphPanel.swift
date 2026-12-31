@@ -54,6 +54,7 @@ class Drop {
         // The content arrives once there is room for it.
         body.alphaValue = CGFloat(alpha.value) * max(0, min(1, (k - 0.35) / 0.5))
         glass.alphaValue = max(0, min(1, CGFloat(alpha.value) * 1.6))
+        glass.isHidden = alpha.target == 0 && alpha.value < 0.02 // Also hides it from VoiceOver.
     }
 }
 

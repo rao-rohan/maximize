@@ -15,6 +15,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         didSet {
             UserDefaults.standard.set(preferences.encoded(), forKey: "preferences")
             dockPicker.preferences = preferences
+            coordinator.preferences = preferences
         }
     }
 
@@ -47,7 +48,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func startMorphs() {
         dockPicker.preferences = preferences
-        pointer.onMove = { [weak self] in self?.dockPicker.pointerMoved($0) }
+        coordinator.preferences = preferences
+        coordinator.dockApp = { [weak self] in self?.dockPicker.hovered }
+        pointer.onMove = { [weak self] in
+            self?.dockPicker.pointerMoved($0)
+            self?.coordinator.pointerMoved($0)
+            Note.pointerMoved($0)
+        }
         pointer.onPress = { [weak self] in self?.dockPicker.pressed($0) }
         pointer.onDoubleTap = { [weak self] p in Task { @MainActor in _ = await self?.dockPicker.openNow(at: p) } }
         pointer.start()
@@ -70,6 +77,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Collapse Group into Dock", #selector(collapseGroup), "m")
         add("Restore Group", #selector(restoreGroup), "r")
         menu.addItem(.separator())
+        let saved = NSMenu()
+        for frame in coordinator.frames.frames { saved.addItem(ActionItem(frame.name) { [weak self] in self?.coordinator.open(frame) }) }
+        if !coordinator.frames.frames.isEmpty {
+            let item = NSMenuItem(title: "Frames", action: nil, keyEquivalent: "")
+            item.submenu = saved
+            menu.addItem(item)
+        }
         add("Windows from the Dock", #selector(toggleDock), on: preferences.dockOnRest)
         let looks = NSMenu()
         for look in Look.available {
@@ -114,4 +128,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         tuningWindow?.makeKeyAndOrderFront(nil)
     }
+}
+
+/// A menu item that runs a closure.
+@MainActor
+final class ActionItem: NSMenuItem {
+    private let work: @MainActor () -> Void
+    init(_ title: String, on: Bool = false, _ work: @escaping @MainActor () -> Void) {
+        self.work = work
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+        state = on ? .on : .off
+    }
+    required init(coder: NSCoder) { fatalError("not used") }
+    @objc private func run() { work() }
 }

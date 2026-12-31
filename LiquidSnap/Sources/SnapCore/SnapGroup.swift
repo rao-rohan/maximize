@@ -8,10 +8,12 @@ public struct SnapGroup: Equatable, Sendable {
     public struct Cell: Equatable, Sendable {
         public let key: WindowKey
         public var weight: CGFloat
+        public init(key: WindowKey, weight: CGFloat) { self.key = key; self.weight = weight }
     }
     public struct Column: Equatable, Sendable {
         public var cells: [Cell]
         public var weight: CGFloat
+        public init(cells: [Cell], weight: CGFloat) { self.cells = cells; self.weight = weight }
     }
     public enum Divider: Hashable, Sendable {
         /// Between column `index` and the next.
@@ -31,6 +33,13 @@ public struct SnapGroup: Equatable, Sendable {
         self.gap = gap
     }
 
+    /// Windows already placed, such as from a saved frame. Empty columns are dropped.
+    public init?(columns: [Column], rect: CGRect, gap: CGFloat) {
+        let filled = columns.filter { !$0.cells.isEmpty }
+        guard !filled.isEmpty else { return nil }
+        self.columns = filled; self.rect = rect; self.gap = gap
+    }
+
     public var keys: [WindowKey] { columns.flatMap { $0.cells.map(\.key) } }
     public func contains(_ key: WindowKey) -> Bool { keys.contains(key) }
 
@@ -41,12 +50,13 @@ public struct SnapGroup: Equatable, Sendable {
         return nil
     }
 
-    /// Side joins only happen at the group's outer edges; stacking is allowed under any column.
+    /// Side joins only happen at the group's outer edges; stacking is allowed above and below any column.
     public func openEdges(of key: WindowKey) -> [SnapEdge] {
         guard let p = position(of: key) else { return [] }
         var edges: [SnapEdge] = []
         if p.column == 0 { edges.append(.left) }
         if p.column == columns.count - 1 { edges.append(.right) }
+        if p.row == 0 { edges.append(.top) }
         if p.row == columns[p.column].cells.count - 1 { edges.append(.bottom) }
         return edges
     }
@@ -70,15 +80,18 @@ public struct SnapGroup: Equatable, Sendable {
             else { g.columns.insert(column, at: 0); widths.insert(width, at: 0); g.rect.origin.x -= width + gap }
             g.rect.size.width += width + gap
             g.setColumnWidths(widths)
-        case .bottom:
+        case .top, .bottom:
             var heights = rowHeights(p.column)
+            let row = edge == .top ? 0 : heights.count
             if columns.count == 1 {
-                // Nothing to line up with, so the group grows downwards.
-                let height = min(size.height, visible.maxY - rect.maxY - gap)
+                // Nothing to line up with, so the group grows.
+                let room = edge == .bottom ? visible.maxY - rect.maxY - gap : rect.minY - visible.minY - gap
+                let height = min(size.height, room)
                 if height >= min(size.height, Self.minimumSide) {
-                    g.columns[0].cells.append(Cell(key: key, weight: height))
+                    g.columns[0].cells.insert(Cell(key: key, weight: height), at: row)
                     g.rect.size.height += height + gap
-                    heights.append(height)
+                    if edge == .top { g.rect.origin.y -= height + gap }
+                    heights.insert(height, at: row)
                     g.setRowHeights(heights, column: 0)
                     break
                 }
@@ -88,8 +101,10 @@ public struct SnapGroup: Equatable, Sendable {
             guard available / CGFloat(heights.count + 1) >= Self.minimumSide / 2 else { return nil }
             let height = min(size.height, available / CGFloat(heights.count + 1))
             let scale = (available - height) / heights.reduce(0, +)
-            g.columns[p.column].cells.append(Cell(key: key, weight: height))
-            g.setRowHeights(heights.map { $0 * scale } + [height], column: p.column)
+            g.columns[p.column].cells.insert(Cell(key: key, weight: height), at: row)
+            heights = heights.map { $0 * scale }
+            heights.insert(height, at: row)
+            g.setRowHeights(heights, column: p.column)
         }
         g.rect.origin.x = max(visible.minX, min(g.rect.minX, visible.maxX - g.rect.width))
         g.rect.origin.y = max(visible.minY, min(g.rect.minY, visible.maxY - g.rect.height))
@@ -229,6 +244,85 @@ public struct SnapGroup: Equatable, Sendable {
         if p.row > 0 { g = g.moving(.row(column: p.column, row: p.row - 1), by: top) }
         if p.row < columns[p.column].cells.count - 1 { g = g.moving(.row(column: p.column, row: p.row), by: bottom) }
         return g
+    }
+
+    // MARK: Whole group
+
+    /// Which outer sides are being dragged. A corner is two of them.
+    public struct Sides: OptionSet, Hashable, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let left = Sides(rawValue: 1), right = Sides(rawValue: 2), top = Sides(rawValue: 4), bottom = Sides(rawValue: 8)
+    }
+
+    /// The smallest size at which every window keeps a usable size, with today's proportions.
+    func smallest(_ minimums: [WindowKey: CGSize]) -> CGSize {
+        func floor(_ k: WindowKey) -> CGSize {
+            CGSize(width: max(Self.minimumSide, minimums[k]?.width ?? 0), height: max(Self.minimumSide / 2, minimums[k]?.height ?? 0))
+        }
+        let widths = columnWidths, across = widths.reduce(0, +)
+        var result = CGSize.zero
+        for (c, column) in columns.enumerated() {
+            let need = column.cells.map { floor($0.key).width }.max() ?? 0
+            result.width = max(result.width, need * across / max(1, widths[c]) + gap * CGFloat(columns.count - 1))
+            let heights = rowHeights(c), down = heights.reduce(0, +)
+            for (cell, h) in zip(column.cells, heights) {
+                result.height = max(result.height, floor(cell.key).height * down / max(1, h) + gap * CGFloat(heights.count - 1))
+            }
+        }
+        return result
+    }
+
+    /// Resizes everything at once by dragging outer sides. Each window keeps its share.
+    public func stretching(_ sides: Sides, by d: CGPoint, minimums: [WindowKey: CGSize] = [:], visible: CGRect) -> SnapGroup {
+        var g = self
+        let least = smallest(minimums)
+        // Never forces a group that is already smaller to grow.
+        let w = min(least.width, rect.width), h = min(least.height, rect.height)
+        if sides.contains(.left) {
+            let x = max(min(visible.minX, rect.minX), min(rect.minX + d.x, rect.maxX - w))
+            g.rect.size.width = rect.maxX - x; g.rect.origin.x = x
+        } else if sides.contains(.right) {
+            g.rect.size.width = max(w, min(max(visible.maxX, rect.maxX), rect.maxX + d.x) - rect.minX)
+        }
+        if sides.contains(.top) {
+            let y = max(min(visible.minY, rect.minY), min(rect.minY + d.y, rect.maxY - h))
+            g.rect.size.height = rect.maxY - y; g.rect.origin.y = y
+        } else if sides.contains(.bottom) {
+            g.rect.size.height = max(h, min(max(visible.maxY, rect.maxY), rect.maxY + d.y) - rect.minY)
+        }
+        return g
+    }
+
+    public enum Layout: String, Codable, CaseIterable, Sendable { case columns, grid, mainStack, bento }
+
+    /// The same windows in another layout, or nil if they don't fit or the layout needs more of them.
+    /// - Parameter big: the window that gets the largest place, where there is one.
+    public func arranged(_ layout: Layout, big: WindowKey, minimums: [WindowKey: CGSize] = [:]) -> SnapGroup? {
+        let all = [big] + keys.filter { $0 != big }
+        guard contains(big), all.count > 1 else { return nil }
+        func column(_ keys: some Sequence<WindowKey>, _ weight: CGFloat, first: CGFloat = 1) -> Column {
+            Column(cells: keys.enumerated().map { Cell(key: $1, weight: $0 == 0 ? first : 1) }, weight: weight)
+        }
+        var g = self
+        switch layout {
+        case .columns: g.columns = keys.map { column([$0], 1) }
+        case .grid:
+            let k = keys
+            g.columns = stride(from: 0, to: k.count, by: 2).map { column(k[$0..<min($0 + 2, k.count)], 1) }
+        case .mainStack:
+            guard all.count > 2 else { return nil }
+            g.columns = [column([big], 1.4), column(all.dropFirst(), 1)]
+        case .bento:
+            guard all.count > 2 else { return nil }
+            // The big one takes most of the first column; later columns alternate which end is large.
+            g.columns = [column(all[0...1], 1.5, first: 1.7)]
+            for (n, i) in stride(from: 2, to: all.count, by: 2).enumerated() {
+                g.columns.append(column(all[i..<min(i + 2, all.count)], 1, first: n % 2 == 0 ? 0.6 : 1.7))
+            }
+        }
+        let least = g.smallest(minimums)
+        return least.width <= rect.width + 1 && least.height <= rect.height + 1 ? g : nil
     }
 
     // MARK: Weights

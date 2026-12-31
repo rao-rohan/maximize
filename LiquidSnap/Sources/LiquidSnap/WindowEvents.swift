@@ -16,6 +16,8 @@ final class WindowEvents {
     private var observers: [pid_t: AXObserver] = [:]
     /// Kept for the app's lifetime, because AX holds unretained pointers to them.
     private var registrations: [WindowKey: Registration] = [:]
+    /// An app put another of its windows in front, which no system notification reports.
+    var focusChanged: @MainActor () -> Void = {}
     var handler: @MainActor (WindowKey, Event) -> Void = { _, _ in }
 
     func watch(_ window: AXWindow, key: WindowKey) {
@@ -38,6 +40,11 @@ final class WindowEvents {
         var created: AXObserver?
         let status = AXObserverCreate(pid, { _, _, name, context in
             guard let context else { return }
+            if name as String == kAXFocusedWindowChangedNotification {
+                let me = Unmanaged<WindowEvents>.fromOpaque(context).takeUnretainedValue()
+                MainActor.assumeIsolated { me.focusChanged() }
+                return
+            }
             let registration = Unmanaged<Registration>.fromOpaque(context).takeUnretainedValue()
             let event: Event
             switch name as String {
@@ -51,6 +58,15 @@ final class WindowEvents {
         guard status == .success, let created else { return nil }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
         observers[pid] = created
+        let app = AXUIElementCreateApplication(pid)
+        nonisolated(unsafe) let target = created
+        nonisolated(unsafe) let context = Unmanaged.passUnretained(self).toOpaque()
+        Task {
+            await AXQueues.run(pid: pid) {
+                AXUIElementSetMessagingTimeout(app, AXWindow.messagingTimeout)
+                AXObserverAddNotification(target, app, kAXFocusedWindowChangedNotification as CFString, context)
+            }
+        }
         return created
     }
 }

@@ -95,7 +95,7 @@ final class SnapGroupTests: XCTestCase {
         let g = try XCTUnwrap(pair().adding(3, size: CGSize(width: 400, height: 300), to: 2, edge: .bottom, visible: visible))
         XCTAssertEqual(g.frames[1], R(100, 100, 600, 500))
         XCTAssertEqual(g.frames[2], R(710, 100, 300, 245)); XCTAssertEqual(g.frames[3], R(710, 355, 300, 245))
-        XCTAssertEqual(g.openEdges(of: 3), [.right, .bottom]); XCTAssertEqual(g.openEdges(of: 1), [.left, .bottom])
+        XCTAssertEqual(g.openEdges(of: 3), [.right, .bottom]); XCTAssertEqual(g.openEdges(of: 1), [.left, .top, .bottom])
         XCTAssertEqual(g.dividers.count, 2)
     }
     func testColumnDividerResizesEveryWindow() throws {
