@@ -16,6 +16,8 @@ final class FileDrag {
     /// Returns true when a drag of files has just begun.
     func moved() -> Bool {
         guard files.isEmpty, board.changeCount != count else { return false }
+        // The app empties the board first and fills it a moment later.
+        guard board.types?.isEmpty == false else { return false }
         count = board.changeCount
         let read = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         files = read.map { (($0 as NSURL).filePathURL ?? $0).standardizedFileURL }

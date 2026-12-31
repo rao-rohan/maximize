@@ -61,7 +61,7 @@ enum FinderItem {
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 0.5)
             var found: AXUIElement?
-            let error = AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &found)
+            AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &found)
             return found
         }
         if let dock = DockIcons.pid, let item = ask(dock), let role = (try? AXWindow.copy(item, kAXRoleAttribute)) as? String, role == kAXDockItemRole { return item }

@@ -146,13 +146,21 @@ final class DockPicker {
                 try? await Task.sleep(for: .milliseconds(120))
                 guard let self, var v = self.visit, !Task.isCancelled else { return }
                 let now = ProcessInfo.processInfo.systemUptime
+                // Read again each time: on its way out of the Dock a window can give another frame.
+                if let now = ListedWindow.current().first(where: { $0.key == v.window.windowID })?.frame { v.frame = now }
                 if v.frame.contains(Pointer.location) { v.leftAt = nil; v.entered = true }
                 // The file is still over the Dock's cards at first, so it gets time to arrive.
                 else if v.leftAt == nil { v.leftAt = now + (v.entered ? 0 : 1.5) }
                 self.visit = v
                 guard let left = v.leftAt, now - left > 0.7 else { continue }
                 self.visit = nil
-                await AXQueues.run(pid: v.window.pid) { if v.wasMinimized { v.window.setMinimized(true) } }
+                if v.wasMinimized {
+                    for _ in 0..<5 { // An app that is still taking the file can miss it.
+                        await AXQueues.run(pid: v.window.pid) { v.window.setMinimized(true) }
+                        try? await Task.sleep(for: .milliseconds(500))
+                        if !ListedWindow.current().contains(where: { $0.key == v.window.windowID }) { break }
+                    }
+                }
                 if let b = v.before { await AXQueues.run(pid: b.pid) { AXWindow.find(b.key, pid: b.pid, appName: b.appName)?.raise() } }
                 return
             }
