@@ -46,7 +46,8 @@ enum EditCheck {
         check(light.data.count < before.count, "photo smaller: \(before.count) to \(light.data.count) bytes")
         for (type, ext) in [(UTType.png, "png"), (.heic, "heic"), (UTType("public.avif") ?? .png, "avif")] where PhotoEdits.canWrite(type) {
             let made = try PhotoEdits.save(PhotoEdits.load(file), like: file, "", type: type)
-            check(made.pathExtension == ext && (try PhotoEdits.load(made)).width == 3000, "photo to \(ext)")
+            let width = try PhotoEdits.load(made).width
+            check(made.pathExtension == ext && width == 3000, "photo to \(ext)")
         }
         if !PhotoEdits.canWrite(UTType("public.avif") ?? .jpeg) { print("note  this Mac can't write AVIF") }
         let half = try PhotoEdits.load(PhotoEdits.resize(file, longSide: nil)), small = try PhotoEdits.load(PhotoEdits.resize(file, longSide: 512))
@@ -108,7 +109,8 @@ enum EditCheck {
         let numbered = try PDFEdits.numbered(file)
         check(pages(numbered) == 3 && text(numbered).contains("Emma"), "PDF numbered, text kept")
         let pictures = try PDFEdits.images(file)
-        check(pictures.count == 3 && (try PhotoEdits.load(pictures[0])).width == 1224, "PDF pages to images")
+        let width = try PhotoEdits.load(pictures[0]).width
+        check(pictures.count == 3 && width == 1224, "PDF pages to images")
         let signed = try PDFEdits.signed(file, page: 1, strokes: [[CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 1)]], in: CGRect(x: 0.5, y: 0.8, width: 0.3, height: 0.1))
         check(pages(signed) == 3 && text(signed).contains("page 2"), "PDF signed")
         let covers = try PDFEdits.covers(file)

@@ -316,7 +316,7 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
             if files.count > 1 { each { try PDFEdits.covered($0, PDFEdits.covers($0)) } } else { covers() }
         case (.resize, _):
             options([(String(localized: "Half the size"), { try PhotoEdits.resize($0, longSide: nil) })] + [2048, 1080, 512].map { side in
-                (String(localized: "\(side) pixels"), { try PhotoEdits.resize($0, longSide: side) })
+                (String(localized: "\(side) pixels"), { @Sendable (f: URL) async throws -> URL in try PhotoEdits.resize(f, longSide: side) })
             })
         case (.crop, _): crop()
         case (.collage, _):
@@ -507,7 +507,10 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
         sharing = picker
         picker.show(relativeTo: page.bounds, of: page, preferredEdge: .maxX)
     }
-    func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) { sharing = nil; if service != nil { close() } }
+    nonisolated func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        let chose = service != nil
+        MainActor.assumeIsolated { sharing = nil; if chose { close() } }
+    }
 
     // MARK: Doing it
 

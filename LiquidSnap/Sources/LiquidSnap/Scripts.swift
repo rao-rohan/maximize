@@ -10,7 +10,7 @@ enum Tool {
         process.currentDirectoryURL = folder
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
-        nonisolated(unsafe) let running = process
+        let running = process
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<String, any Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {
