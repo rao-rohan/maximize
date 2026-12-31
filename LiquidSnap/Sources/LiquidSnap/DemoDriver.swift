@@ -125,6 +125,91 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.statusWindow))
         }
         say("overlay panels on screen: \(leftover.count)")
+        await dockPicker(main)
+    }
+
+    // MARK: Dock picker
+
+    /// Rests on an app in the Dock, filters its windows by typing, and brings a minimized one back.
+    private func dockPicker(_ finder: AXWindow) async {
+        for folder in ["/Library", "/Users"] {
+            let open = Process()
+            open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            open.arguments = [folder]
+            try? open.run()
+            await pause(1500)
+        }
+        func all() async -> [AXWindow] {
+            await AXQueues.run(pid: finder.pid) { AXWindow.windows(pid: finder.pid, appName: finder.appName, minimizedToo: true) }
+        }
+        guard let library = await all().first(where: { $0.title == "Library" }) else { check(false, "test setup: a second Finder window"); return }
+        await AXQueues.run(pid: finder.pid) { library.setMinimized(true) }
+        await pause(1500)
+        guard let dock = DockIcons.pid, let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: finder.appName, dock: dock) }) else {
+            check(false, "test setup: Finder is in the Dock"); return
+        }
+        let titles = await all().map(\.title)
+        await move(to: CGPoint(x: icon.midX, y: icon.minY - 200), seconds: 0.4)
+        await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.5)
+        await pause(1800)
+        var cards = await cards()
+        check(cards.count == titles.count, "resting on Finder shows its \(titles.count) windows: \(cards.map(\.label))")
+        check(cards.contains { $0.label.hasPrefix("Library") && $0.label.contains("Minimized") }, "the minimized one is there too")
+        guard let first = cards.first else { return }
+        // Up into the cards: they must stay.
+        await move(to: CGPoint(x: first.frame.midX, y: first.frame.midY), seconds: 0.5)
+        await pause(900)
+        check(await self.cards().count == titles.count, "they stay while the pointer is on them")
+        for (letter, code) in [("l", 37), ("i", 34), ("b", 11)] as [(String, CGKeyCode)] {
+            for down in [true, false] {
+                let key = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+                var unit = Array(letter.utf16)
+                key?.keyboardSetUnicodeString(stringLength: unit.count, unicodeString: &unit)
+                key?.post(tap: .cghidEventTap)
+            }
+            await pause(150)
+        }
+        await pause(1200)
+        cards = await self.cards().filter { $0.shown }
+        check(cards.count == 1 && cards[0].label.hasPrefix("Library"), "typing \"lib\" leaves one: \(cards.map(\.label))")
+        guard let card = cards.first(where: { $0.label.hasPrefix("Library") }) else { return }
+        await move(to: CGPoint(x: card.frame.midX, y: card.frame.midY), seconds: 0.4)
+        await pause(300)
+        await press()
+        await release()
+        await pause(2500)
+        check(frame(library) != nil, "clicking it brings the window back")
+        check(ListedWindow.current().first?.key == library.windowID, "and to the front")
+        // Moving away tucks them back.
+        await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.6)
+        await pause(1500)
+        check(await !self.cards().isEmpty, "resting again shows them again")
+        await move(to: CGPoint(x: icon.midX + 300, y: icon.minY - 500), seconds: 0.4)
+        await pause(1500)
+        check(await self.cards().isEmpty, "moving away tucks them back")
+    }
+
+    /// The drops as another app sees them, through Accessibility.
+    private func cards() async -> [(label: String, frame: CGRect, shown: Bool)] {
+        let me = ProcessInfo.processInfo.processIdentifier
+        let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        guard let pid = list.first(where: { $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowOwnerPID as String] as? Int32 != me })?[kCGWindowOwnerPID as String] as? Int32 else { return [] }
+        return await AXQueues.run(pid: pid) {
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 2)
+            var found: [(String, CGRect, Bool)] = []
+            func walk(_ e: AXUIElement, _ depth: Int) {
+                guard depth < 12 else { return }
+                if (try? AXWindow.copy(e, kAXRoleAttribute)) as? String == kAXButtonRole,
+                   let label = (try? AXWindow.copy(e, kAXDescriptionAttribute)) as? String, let f = try? AXWindow.frame(of: e) {
+                    if f.width > 150 { found.append((label, f, f.height > 100)) }
+                    return
+                }
+                for child in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] { walk(child, depth + 1) }
+            }
+            for w in (try? AXWindow.copy(app, kAXWindowsAttribute)) as? [AXUIElement] ?? [] { walk(w, 0) }
+            return found
+        }
     }
 
     // MARK: Windows

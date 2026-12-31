@@ -9,6 +9,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var tuningWindow: NSWindow?
     private var started = false
+    private let pointer = Pointer()
+    private let dockPicker = DockPicker()
+    private var preferences = Preferences(saved: UserDefaults.standard.data(forKey: "preferences")) {
+        didSet {
+            UserDefaults.standard.set(preferences.encoded(), forKey: "preferences")
+            dockPicker.preferences = preferences
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -26,6 +34,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if AXIsProcessTrusted() {
             started = true
             coordinator.start()
+            startMorphs()
             if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
             return
         }
@@ -34,6 +43,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? await Task.sleep(for: .seconds(2))
             self?.startWhenAllowed(ask: false)
         }
+    }
+
+    private func startMorphs() {
+        dockPicker.preferences = preferences
+        pointer.onMove = { [weak self] in self?.dockPicker.pointerMoved($0) }
+        pointer.onPress = { [weak self] in self?.dockPicker.pressed($0) }
+        pointer.onDoubleTap = { [weak self] p in Task { @MainActor in _ = await self?.dockPicker.openNow(at: p) } }
+        pointer.start()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -53,11 +70,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Collapse Group into Dock", #selector(collapseGroup), "m")
         add("Restore Group", #selector(restoreGroup), "r")
         menu.addItem(.separator())
+        add("Windows from the Dock", #selector(toggleDock), on: preferences.dockOnRest)
+        let looks = NSMenu()
+        for look in Look.available {
+            let item = NSMenuItem(title: look.name, action: #selector(chooseLook(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = look.rawValue
+            item.state = preferences.look.usable == look ? .on : .off
+            looks.addItem(item)
+        }
+        let lookItem = NSMenuItem(title: "Look", action: nil, keyEquivalent: "")
+        lookItem.submenu = looks
+        menu.addItem(lookItem)
+        menu.addItem(.separator())
         add("Tuning…", #selector(showTuning))
         add("Quit LiquidSnap", #selector(quit))
     }
 
     @objc private func toggle() { coordinator.isEnabled.toggle() }
+    @objc private func toggleDock() { preferences.dockOnRest.toggle() }
+    @objc private func chooseLook(_ item: NSMenuItem) {
+        if let look = (item.representedObject as? String).flatMap(Look.init) { preferences.look = look }
+    }
     @objc private func undo() { coordinator.undo() }
     @objc private func collapseGroup() { coordinator.collapseFront() }
     @objc private func restoreGroup() { coordinator.restoreCollapsed() }

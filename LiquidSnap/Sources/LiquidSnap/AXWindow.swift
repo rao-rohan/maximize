@@ -13,31 +13,33 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
     let appName: String
     let title: String
     let windowID: CGWindowID?
+    let isMinimized: Bool
     private let app: AXUIElement
     let element: AXUIElement
 
     private init(pid: pid_t, appName: String, title: String, windowID: CGWindowID?,
-                 app: AXUIElement, element: AXUIElement) {
+                 isMinimized: Bool, app: AXUIElement, element: AXUIElement) {
         self.pid = pid; self.appName = appName; self.title = title
-        self.windowID = windowID; self.app = app; self.element = element
+        self.windowID = windowID; self.isMinimized = isMinimized; self.app = app; self.element = element
     }
 
-    /// Standard, visible, non-fullscreen windows. Empty if the app doesn't answer.
-    static func windows(pid: pid_t, appName: String) -> [AXWindow] {
+    /// Standard windows on this desktop. Empty if the app doesn't answer.
+    static func windows(pid: pid_t, appName: String, minimizedToo: Bool = false, fullScreenToo: Bool = false) -> [AXWindow] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
         guard let elements = (try? copy(app, kAXWindowsAttribute)) as? [AXUIElement] else { return [] }
         return elements.compactMap { element in
             AXUIElementSetMessagingTimeout(element, messagingTimeout)
+            let isMinimized = (try? copy(element, kAXMinimizedAttribute)) as? Bool == true
             guard (try? copy(element, kAXSubroleAttribute)) as? String == kAXStandardWindowSubrole,
-                  (try? copy(element, kAXMinimizedAttribute)) as? Bool != true,
-                  (try? copy(element, "AXFullScreen")) as? Bool != true,
+                  minimizedToo || !isMinimized,
+                  fullScreenToo || (try? copy(element, "AXFullScreen")) as? Bool != true,
                   let frame = try? Self.frame(of: element) else { return nil }
             return AXWindow(
                 pid: pid, appName: appName,
                 title: (try? copy(element, kAXTitleAttribute)) as? String ?? "",
                 windowID: WindowIDResolver.windowID(of: element, pid: pid, frame: frame),
-                app: app, element: element)
+                isMinimized: isMinimized, app: app, element: element)
         }
     }
 
@@ -54,6 +56,33 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
         guard let button = try? Self.copy(element, kAXMinimizeButtonAttribute),
               CFGetTypeID(button) == AXUIElementGetTypeID() else { return nil }
         return try? Self.frame(of: button as! AXUIElement)
+    }
+
+    func close() {
+        guard let button = try? Self.copy(element, kAXCloseButtonAttribute), CFGetTypeID(button) == AXUIElementGetTypeID() else { return }
+        AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+    }
+
+    /// Items of the app's Window menu by title. macOS lists windows there from every desktop, and
+    /// choosing one is the public way to reach a window on another desktop.
+    static func windowMenu(pid: pid_t) -> [String: AXUIElement] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, messagingTimeout)
+        func children(_ e: AXUIElement) -> [AXUIElement] { (try? copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] }
+        guard let bar = try? copy(app, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return [:] }
+        for title in children(bar as! AXUIElement).reversed() { // It is near the end.
+            guard let menu = children(title).first else { continue }
+            let items = children(menu)
+            guard items.contains(where: { (try? copy($0, kAXIdentifierAttribute)) as? String == "performMiniaturize:" }) else { continue }
+            return Dictionary(items.compactMap { item in
+                ((try? copy(item, kAXTitleAttribute)) as? String).map { ($0, item) }
+            }, uniquingKeysWith: { a, _ in a })
+        }
+        return [:]
+    }
+
+    static func activate(pid: pid_t) {
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, NSNumber(value: true))
     }
 
     func raise() {

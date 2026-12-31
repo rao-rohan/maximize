@@ -28,6 +28,17 @@ enum WindowCapture {
         return try await image(filter, config)
     }
 
+    /// A small picture of a window, for a card.
+    static func thumbnail(_ id: CGWindowID, fitting size: CGSize, scale: CGFloat, in content: SCShareableContent) async throws -> CGImage {
+        guard let window = content.windows.first(where: { $0.windowID == id }) else { throw CaptureError.windowNotFound }
+        let filter = SCContentFilter(desktopIndependentWindow: window), whole = filter.contentRect.size
+        guard whole.width > 1, whole.height > 1 else { throw CaptureError.noResult }
+        let k = min(1, max(size.width / whole.width, size.height / whole.height))
+        let config = configuration(size: CGSize(width: whole.width * k, height: whole.height * k), scale: scale)
+        config.ignoreShadowsSingleWindow = true
+        return try await image(filter, config)
+    }
+
     /// The most common colour in the lower half of a window: its page or background.
     static func commonColor(in image: CGImage) -> CGColor? {
         let n = 24

@@ -71,14 +71,14 @@ jobs:
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
           LIQUIDSNAP_LOG=1 "$bin" > out/app.log 2>&1 & app=$!
           sleep 4
-          screencapture -v -V 45 -x out/demo.mov & recorder=$!
+          screencapture -v -V 75 -x out/demo.mov & recorder=$!
           sleep 2
           status=0
-          perl -e 'alarm 90; exec @ARGV' "$bin" --drive Finder TextEdit Terminal > out/drive.log 2>&1 || status=$?
+          perl -e 'alarm 120; exec @ARGV' "$bin" --drive Finder TextEdit Terminal > out/drive.log 2>&1 || status=$?
           cat out/drive.log; echo ---; cat out/app.log
           sleep 3
           echo "idle CPU: $(top -l 3 -s 1 -pid $app -stats cpu | tail -1)" | tee out/idle.log
-          (sleep 25; kill -INT $recorder 2>/dev/null) & wait $recorder || true
+          (sleep 45; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           perl -e 'alarm 20; exec @ARGV' screencapture -x out/after.png || true
           ls -la out
           kill -0 $app || { echo "app crashed"; status=1; }

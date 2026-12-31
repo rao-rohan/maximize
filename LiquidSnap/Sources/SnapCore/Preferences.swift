@@ -1,0 +1,28 @@
+import Foundation
+
+public enum Look: String, Codable, CaseIterable, Sendable { case liquid, clear, frosted, smoke, paper, solid }
+
+/// Everything the user can switch. Saved as JSON.
+public struct Preferences: Codable, Equatable, Sendable {
+    public var look = Look.liquid
+    public var dockOnRest = true
+    public var dockDelay = 0.25
+    public var dockMinimized = true
+
+    public init() {}
+
+    public func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }
+
+    /// Reads saved settings. Anything missing, as after an update, or unreadable keeps its default.
+    public init(saved: Data?) {
+        self.init()
+        let decode = { (d: Data) in try? JSONSerialization.jsonObject(with: d) as? [String: Any] }
+        guard let saved, let old = decode(saved), var all = decode(encoded()) else { return }
+        for (key, value) in old where all[key] != nil {
+            let previous = all[key]
+            all[key] = value
+            let data = try? JSONSerialization.data(withJSONObject: all)
+            if let data, let next = try? JSONDecoder().decode(Self.self, from: data) { self = next } else { all[key] = previous }
+        }
+    }
+}
