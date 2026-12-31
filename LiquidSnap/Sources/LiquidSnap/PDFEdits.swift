@@ -56,8 +56,31 @@ enum PDFEdits {
         try write(open(file), EditOutput.url(for: file, String(localized: "locked")), [.userPasswordOption: password, .ownerPasswordOption: password])
     }
 
+    /// Adds the words of a scan as invisible text, right over the picture of them.
     static func searchable(_ file: URL) throws -> URL {
-        try write(open(file), EditOutput.url(for: file, String(localized: "searchable")), [.saveTextFromOCROption: true])
+        let d = try open(file)
+        var pages: [[(text: String, box: CGRect)]] = []
+        for i in 0..<d.pageCount {
+            guard let page = d.page(at: i) else { pages.append([]); continue }
+            let has = !(page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            pages.append(has ? [] : VNRecognize.text(try image(page, scale: 2)).compactMap { line in line.1(line.0.startIndex..<line.0.endIndex).map { (line.0, $0) } })
+        }
+        guard pages.contains(where: { !$0.isEmpty }) else { throw EditError.nothingFound }
+        return try redrawn(file, String(localized: "searchable")) { i, page, c in
+            c.setTextDrawingMode(.invisible)
+            for line in pages[i] {
+                let r = CGRect(x: line.box.minX * page.width, y: line.box.minY * page.height, width: line.box.width * page.width, height: line.box.height * page.height)
+                let font = CTFontCreateWithName("Helvetica" as CFString, max(1, r.height * 0.8), nil)
+                let run = CTLineCreateWithAttributedString(NSAttributedString(string: line.text, attributes: [.font: font]))
+                let width = CTLineGetTypographicBounds(run, nil, nil, nil)
+                c.saveGState()
+                c.translateBy(x: r.minX, y: r.minY + r.height * 0.2)
+                c.scaleBy(x: r.width / max(1, width), y: 1) // As wide as the words it covers.
+                c.textPosition = .zero
+                CTLineDraw(run, c)
+                c.restoreGState()
+            }
+        }
     }
 
     static func image(_ page: PDFPage, scale: CGFloat) throws -> CGImage {

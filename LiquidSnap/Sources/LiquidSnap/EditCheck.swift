@@ -142,7 +142,7 @@ enum EditCheck {
         let raw = url.deletingLastPathComponent().appendingPathComponent("raw-\(UUID().uuidString).mov")
         let writer = try AVAssetWriter(outputURL: raw, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height,
-                                                                         AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 12_000_000]])
+                                                                         AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000]])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String: size.width, kCVPixelBufferHeightKey as String: size.height])
         writer.add(input)
@@ -155,26 +155,27 @@ enum EditCheck {
             guard let buffer else { throw EditError.failed }
             CVPixelBufferLockBaseAddress(buffer, [])
             // Noise, so there is something to squeeze.
-            if let base = CVPixelBufferGetBaseAddress(buffer) { arc4random_buf(base, CVPixelBufferGetDataSize(buffer)) }
+            if let base = CVPixelBufferGetBaseAddress(buffer) { memset(base, Int32(i * 2), CVPixelBufferGetDataSize(buffer)); arc4random_buf(base, CVPixelBufferGetDataSize(buffer) / 4) }
             CVPixelBufferUnlockBaseAddress(buffer, [])
             adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(i), timescale: 30))
         }
         input.markAsFinished()
         await writer.finishWriting()
+        guard writer.status == .completed else { print("note  the test video could not be written"); throw writer.error ?? EditError.failed }
         let mix = AVMutableComposition()
         for (source, type) in [(raw, AVMediaType.video), (sound, .audio)] {
             guard let source, let track = try await AVURLAsset(url: source).loadTracks(withMediaType: type).first else { continue }
             try mix.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)?.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: Int64(seconds), timescale: 1)), of: track, at: .zero)
         }
-        guard let session = AVAssetExportSession(asset: mix, presetName: AVAssetExportPresetHighestQuality) else { throw EditError.failed }
-        session.outputURL = url; session.outputFileType = .mp4
+        guard let session = AVAssetExportSession(asset: mix, presetName: AVAssetExportPresetPassthrough) else { throw EditError.failed }
+        session.outputURL = url; session.outputFileType = .mov
         await session.export()
         try? FileManager.default.removeItem(at: raw)
         if session.status != .completed { throw session.error ?? EditError.failed }
     }
 
     private static func video(_ dir: URL) async throws {
-        let wav = dir.appendingPathComponent("bed.wav"), a = dir.appendingPathComponent("clip.mp4"), b = dir.appendingPathComponent("tall.mp4")
+        let wav = dir.appendingPathComponent("bed.wav"), a = dir.appendingPathComponent("clip.mov"), b = dir.appendingPathComponent("tall.mov")
         try tone(wav, seconds: 5)
         try await movie(a, size: CGSize(width: 640, height: 360), seconds: 4, sound: wav)
         try await movie(b, size: CGSize(width: 360, height: 640), seconds: 2, sound: wav)

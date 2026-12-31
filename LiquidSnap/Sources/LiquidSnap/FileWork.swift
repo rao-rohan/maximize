@@ -59,10 +59,11 @@ enum FinderItem {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, AXWindow.messagingTimeout)
         var found: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &found) == .success, var e = found else { return nil }
+        let error = AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &found)
+        guard error == .success, var e = found else { Log.note("nothing at the pointer: \(error.rawValue)"); return nil }
         var pid: pid_t = 0
         AXUIElementGetPid(e, &pid)
-        guard let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, ["com.apple.finder", "com.apple.dock"].contains(id) else { return nil }
+        guard let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, ["com.apple.finder", "com.apple.dock"].contains(id) else { Log.note("not Finder: \(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "?")"); return nil }
         let start = e
         for _ in 0..<4 {
             AXUIElementSetMessagingTimeout(e, AXWindow.messagingTimeout)

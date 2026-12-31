@@ -297,6 +297,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         letGoOfModifiers()
         await folders()
         await edits()
+        await intoWindow()
         await shelf()
     }
 
@@ -331,6 +332,8 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             }
         }
         func hold(_ file: String) async -> Bool {
+            // Finder shows a returned file after a moment.
+            for _ in 0..<10 { if await icon(file) != nil { break }; await pause(400) }
             guard let f = await icon(file), let c = await icon("Clients") else { check(false, "test setup: \(file) and Clients are visible"); return false }
             await move(to: CGPoint(x: f.midX, y: f.midY), seconds: 0.4)
             await press()
@@ -387,7 +390,6 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await pause(700)
             check(await buttons().isEmpty, "Escape closes the columns")
         }
-        await AXQueues.run(pid: finder) { w.close() }
     }
 
     /// A synthetic shortcut can leave its modifiers held for everything after it.
@@ -463,6 +465,57 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await pause(6500)
     }
 
+    /// Takes a file from a Finder window to a minimized one, by way of the Dock.
+    private func intoWindow() async {
+        let fm = FileManager.default, root = home.appendingPathComponent("Documents/Demo")
+        try? Data("note".utf8).write(to: root.appendingPathComponent("Note.txt"))
+        try? fm.createDirectory(at: home.appendingPathComponent("Documents/Inbox"), withIntermediateDirectories: true)
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = [home.appendingPathComponent("Documents/Inbox").path]
+        try? open.run()
+        await pause(2500)
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier, let dock = DockIcons.pid,
+              let inbox = await AXQueues.run(pid: finder, { AXWindow.windows(pid: finder, appName: "Finder").first { $0.title == "Inbox" } }),
+              let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Finder", dock: dock) }) else { check(false, "test setup: the Inbox window"); return }
+        await place(inbox, CGRect(x: 700, y: 200, width: 640, height: 400))
+        await AXQueues.run(pid: finder) { inbox.setMinimized(true) }
+        await pause(1800)
+        let source = await AXQueues.run(pid: finder) { () -> CGRect? in
+            guard let w = AXWindow.windows(pid: finder, appName: "Finder").first(where: { $0.title == "Demo" }) else { return nil }
+            w.raise()
+            func walk(_ e: AXUIElement, _ depth: Int) -> CGRect? {
+                if (try? AXWindow.copy(e, "AXFilename")) as? String == "Note.txt", let f = try? AXWindow.frame(of: e) { return f }
+                guard depth < 12 else { return nil }
+                for c in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] { if let f = walk(c, depth + 1) { return f } }
+                return nil
+            }
+            return walk(w.element, 0)
+        }
+        guard let source else { check(false, "test setup: the note in the Demo window"); return }
+        await move(to: CGPoint(x: source.midX, y: source.midY), seconds: 0.4)
+        await press()
+        await pause(150)
+        await drag(by: CGPoint(x: icon.midX - source.midX, y: icon.midY - source.midY), seconds: 1)
+        await pause(1500)
+        let cards = await cards()
+        check(cards.contains { $0.label.hasPrefix("Inbox") }, "resting a file on the Dock brings the app's windows: \(cards.map(\.label))")
+        if let card = cards.first(where: { $0.label.hasPrefix("Inbox") }) {
+            await drag(by: CGPoint(x: card.frame.midX - cursor.x, y: card.frame.midY - cursor.y), seconds: 0.7)
+            await pause(1800)
+            let f = frame(inbox)
+            check(f != nil, "slowing down in one opens the real window")
+            if let f { await drag(by: CGPoint(x: f.midX + 60 - cursor.x, y: f.midY + 40 - cursor.y), seconds: 0.6); await pause(800) }
+            await release()
+            await pause(1200)
+            check(fm.fileExists(atPath: home.appendingPathComponent("Documents/Inbox/Note.txt").path), "letting go puts the file there")
+            await move(to: CGPoint(x: 1500, y: 860), seconds: 0.5)
+            await pause(3000)
+            check(frame(inbox) == nil, "and the window goes back into the Dock")
+        } else { await release() }
+        await pause(800)
+    }
+
     private func doubleTap() async {
         for _ in 0..<2 {
             for down in [true, false] {
@@ -509,15 +562,23 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await key(53)
         await pause(400)
         if let first = await shelfItems().first {
-            // Drag it out onto the desktop.
-            await move(to: CGPoint(x: first.frame.midX, y: first.frame.midY), seconds: 0.3)
-            await press()
-            await drag(by: CGPoint(x: 1500 - first.frame.midX, y: 860 - first.frame.midY), seconds: 1.2)
-            await pause(500)
-            await release()
-            await pause(1800)
-            let desktop = (try? FileManager.default.contentsOfDirectory(atPath: home.appendingPathComponent("Desktop").path)) ?? []
-            check(desktop.contains(first.label), "dragging it out drops the file on the desktop: \(desktop)")
+            // Drag it out into a Finder window, which the last scene left empty of it.
+            let demo = home.appendingPathComponent("Documents/Demo")
+            func drop(at p: CGPoint) async {
+                await move(to: CGPoint(x: first.frame.midX, y: first.frame.midY), seconds: 0.3)
+                await press()
+                await drag(by: CGPoint(x: p.x - first.frame.midX, y: p.y - first.frame.midY), seconds: 1.2)
+                await pause(900)
+                await release()
+                await pause(1800)
+            }
+            func has(_ folder: URL) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(first.label).path) }
+            await drop(at: CGPoint(x: 860, y: 500))
+            check(has(demo), "dragging it out drops the file into a Finder window")
+            await move(to: CGPoint(x: 0, y: h / 2), seconds: 0.5)
+            await pause(1200)
+            await drop(at: CGPoint(x: 1560, y: 860))
+            check(has(home.appendingPathComponent("Desktop")), "and onto the desktop")
         }
         await move(to: CGPoint(x: 900, y: h / 2), seconds: 0.4)
         await pause(1500)

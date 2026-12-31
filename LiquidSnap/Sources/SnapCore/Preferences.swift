@@ -10,6 +10,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var dockOnRest = true
     public var dockDelay = 0.25
     public var dockMinimized = true
+    public var dropIntoWindows = false
+    public var putWindowBack = true
     /// 0 goes by the display's size.
     public var joinLimit = 0
     public var melt = true

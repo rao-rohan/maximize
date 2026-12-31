@@ -46,12 +46,136 @@ final class DockPicker {
 
     private var space: ScreenSpace { ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0) }
 
+    // MARK: A file in hand
+
+    /// A window that came out to take a file, and how to put it back.
+    private struct Visit {
+        let window: AXWindow
+        let wasMinimized: Bool
+        let before: ListedWindow?
+        var frame: CGRect
+        var leftAt: TimeInterval?
+        var entered = false
+    }
+    private var holding = false
+    private var visit: Visit? { didSet { if visit == nil { visitTimer?.cancel() } } }
+    private var visitTimer: Task<Void, Never>?
+    private var inside: (card: Card, at: CGPoint, since: TimeInterval)?
+    private var bead: MorphPanel?
+
+    /// Every step of a drag with files. Rest on an app and its windows pour out, slow down in one
+    /// and the real window opens under the file.
+    func dragged(_ p: CGPoint) {
+        guard preferences.dropIntoWindows else { return }
+        holding = true
+        if visit != nil { return }
+        if isNearDock(p) { askDock() } else if hovered != nil || panel != nil || dwell.deadline != nil { hovered = nil; rest() }
+        lean(p)
+    }
+
+    func released() {
+        holding = false; inside = nil
+        dropBead()
+        if panel != nil { close() } // Let go on an icon or beside the windows: nothing is left out.
+        dwell.reset(); timer?.cancel(); hovered = nil
+    }
+
+    /// Typing in the window means the user is working there now.
+    func typed() { if visit != nil, !holding { visit = nil } }
+
+    /// The nearest window's drop reaches for the file.
+    private func lean(_ p: CGPoint) {
+        guard let panel, !panel.isClosing else { inside = nil; return }
+        let q = panel.local(CGRect(origin: p, size: .zero), space).origin
+        for (card, home) in zip(cards, homes) {
+            let near = home.insetBy(dx: -70, dy: -70).contains(q)
+            var goal = home
+            if near {
+                goal = home.union(CGRect(x: q.x - 16, y: q.y - 16, width: 32, height: 32)).insetBy(dx: -3, dy: -3)
+                if home.contains(q) { goal = home.insetBy(dx: -8, dy: -8) }
+            }
+            if goal != card.goal { card.move(to: goal); panel.wake() }
+        }
+        guard let i = homes.firstIndex(where: { $0.contains(q) }) else { inside = nil; return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if inside?.card !== cards[i] || hypot(p.x - (inside?.at.x ?? 0), p.y - (inside?.at.y ?? 0)) > 14 {
+            inside = (cards[i], p, now)
+            let card = cards[i]
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(320))
+                guard let self, let still = self.inside, still.card === card, still.since == now, self.holding, case .here(let window) = card.choice.place else { return }
+                self.pour(window, from: card)
+            }
+        }
+    }
+    private var homes: [CGRect] = []
+
+    /// Opens the real window under the file.
+    private func pour(_ window: AXWindow, from card: Card?) {
+        let before = ListedWindow.current().first, home = homeInPanel, panel = panel
+        inside = nil
+        forget()
+        Task { @MainActor in
+            let frame = await AXQueues.run(pid: window.pid) { () -> CGRect? in
+                if window.isMinimized { window.setMinimized(false) }
+                window.raise()
+                return try? window.readFrame()
+            }
+            if let panel { let end = frame.map { panel.local($0, space) } ?? home; panel.tuck { $0 === card ? end : home } }
+            guard let frame else { return }
+            visit = Visit(window: window, wasMinimized: window.isMinimized, before: before?.key == window.windowID ? nil : before, frame: frame)
+            watchVisit()
+        }
+    }
+
+    /// Puts the window back once the pointer has been away from it for a moment.
+    private func watchVisit() {
+        visitTimer?.cancel()
+        guard preferences.putWindowBack else { visit = nil; return }
+        visitTimer = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard let self, var v = self.visit, !Task.isCancelled else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                if v.frame.contains(Pointer.location) { v.leftAt = nil; v.entered = true }
+                // The file is still over the Dock's cards at first, so it gets time to arrive.
+                else if v.leftAt == nil { v.leftAt = now + (v.entered ? 0 : 1.5) }
+                self.visit = v
+                guard let left = v.leftAt, now - left > 0.7 else { continue }
+                self.visit = nil
+                await AXQueues.run(pid: v.window.pid) { if v.wasMinimized { v.window.setMinimized(true) } }
+                if let b = v.before { await AXQueues.run(pid: b.pid) { AXWindow.find(b.key, pid: b.pid, appName: b.appName)?.raise() } }
+                return
+            }
+        }
+    }
+
+    /// The glass comes up from the icon to meet the file.
+    private func raiseBead(_ app: DockApp) {
+        guard bead == nil, panel == nil, let screen = NSScreen.screens.first(where: { space.flip($0.frame).intersects(app.frame) }) else { return }
+        let new = MorphPanel(screen: screen)
+        new.takesKeyboard = false
+        let c = CGPoint(x: app.frame.midX, y: app.frame.midY), out: CGPoint = switch DockIcons.edge {
+        case .bottom: CGPoint(x: c.x, y: app.frame.minY - 22)
+        case .left: CGPoint(x: app.frame.maxX + 22, y: c.y)
+        case .right: CGPoint(x: app.frame.minX - 22, y: c.y)
+        }
+        new.add([Drop(look: preferences.look, radius: 13, from: new.local(CGRect(x: c.x - 8, y: c.y - 8, width: 16, height: 16), space),
+                      to: new.local(CGRect(x: out.x - 13, y: out.y - 13, width: 26, height: 26), space))])
+        bead = new
+    }
+    private func dropBead() {
+        guard let old = bead else { return }
+        bead = nil
+        old.tuck { $0.goal.insetBy(dx: 9, dy: 9) }
+    }
+
     // MARK: Pointer
 
     func pointerMoved(_ p: CGPoint) {
         panel?.pointer(at: p, space)
         if panel != nil, let i = visible.firstIndex(where: { global($0.goal).contains(p) }), i != selected { select(i) }
-        guard preferences.dockOnRest || panel != nil else { return }
+        guard preferences.dockOnRest || panel != nil, visit == nil else { return }
         guard isNearDock(p) else {
             if hovered != nil || panel != nil || dwell.deadline != nil { hovered = nil; rest() }
             return
@@ -60,6 +184,7 @@ final class DockPicker {
     }
 
     func pressed(_ p: CGPoint) {
+        visit = nil // Clicking there means staying there.
         // A click on the Dock or elsewhere is meant for what is there.
         if panel != nil, !visible.contains(where: { global($0.goal).contains(p) }) { close() }
         if isNearDock(p) { dwell.reset(); timer?.cancel(); hovered = nil }
@@ -93,6 +218,7 @@ final class DockPicker {
             let app = await AXQueues.run(pid: dock) { DockIcons.app(at: p, dock: dock) }
             asking = false
             hovered = app
+            if holding, let app { raiseBead(app) } else { dropBead() }
             rest()
             if askAgain { askAgain = false; if isNearDock(Pointer.location) { askDock() } }
         }
@@ -123,11 +249,18 @@ final class DockPicker {
         guard let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL == app.url }),
               let screen = NSScreen.screens.first(where: { space.flip($0.frame).intersects(app.frame) }) else { return }
         let pid = running.processIdentifier
-        let choices = await choices(pid: pid, name: app.name)
+        var choices = await choices(pid: pid, name: app.name)
+        let holding = holding
+        if holding { // macOS can't change desktops with a file in hand.
+            choices = choices.filter { if case .here = $0.place { true } else { false } }
+            if choices.count == 1, case .here(let only) = choices[0].place, mine == generation, hovered == app { dropBead(); pour(only, from: nil); return }
+        }
         guard mine == generation, !choices.isEmpty, hovered == app || region.contains(Pointer.location) else { return }
         let icon = NSWorkspace.shared.icon(forFile: app.url.path)
 
+        dropBead()
         let panel = MorphPanel(screen: screen)
+        panel.takesKeyboard = !holding
         panel.onKey = { [weak self] in self?.key($0) ?? false }
         self.panel = panel
         owner = app; self.pid = pid; query = ""; selected = 0
@@ -140,10 +273,10 @@ final class DockPicker {
             card.view.onClose = { [weak self, weak card] in if let card { self?.closeWindow(card) } }
             return card
         }
-        visible = cards
+        visible = cards; homes = cards.map(\.goal)
         updateRegion()
         panel.add(cards)
-        panel.pointer(at: Pointer.location, space)
+        if !holding { panel.pointer(at: Pointer.location, space) } // The file must reach what is below.
         cards.first?.view.isSelected = true
 
         guard CGPreflightScreenCaptureAccess(), let content = try? await WindowCapture.shareableContent() else { return }
@@ -318,7 +451,7 @@ final class DockPicker {
     }
 
     private func forget() {
-        panel = nil; owner = nil; cards = []; visible = []; searchLabel = nil; region = .null
+        panel = nil; owner = nil; homes = []; cards = []; visible = []; searchLabel = nil; region = .null
         dwell.reset()
     }
 }

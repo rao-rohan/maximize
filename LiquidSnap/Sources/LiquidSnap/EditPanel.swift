@@ -315,9 +315,9 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
         case (.shareSafely, _):
             if files.count > 1 { each { try PDFEdits.covered($0, PDFEdits.covers($0)) } } else { covers() }
         case (.resize, _):
-            options([(String(localized: "Half the size"), { try PhotoEdits.resize($0, longSide: nil) })] + [2048, 1080, 512].map { side in
-                (String(localized: "\(side) pixels"), { @Sendable (f: URL) async throws -> URL in try PhotoEdits.resize(f, longSide: side) })
-            })
+            var sizes: [(String, @Sendable (URL) async throws -> URL)] = [(String(localized: "Half the size"), { try PhotoEdits.resize($0, longSide: nil) })]
+            for side in [2048, 1080, 512] { sizes.append((String(localized: "\(side) pixels"), { try PhotoEdits.resize($0, longSide: side) })) }
+            options(sizes)
         case (.crop, _): crop()
         case (.collage, _):
             list(String(localized: "Collage"), [

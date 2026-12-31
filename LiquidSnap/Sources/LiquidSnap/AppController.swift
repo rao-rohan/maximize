@@ -15,6 +15,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let shelf = EdgeShelf()
     private let folders = FolderColumns()
     private let edits = EditPanel()
+    private let fileDrag = FileDrag()
     private var preferences = Preferences(saved: UserDefaults.standard.data(forKey: "preferences")) {
         didSet {
             UserDefaults.standard.set(preferences.encoded(), forKey: "preferences")
@@ -62,6 +63,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startMorphs() {
         // For the end-to-end test: turns a feature on without touching saved settings elsewhere.
         if UserDefaults.standard.bool(forKey: "catchScreenshots") { preferences.catchScreenshots = true }
+        if UserDefaults.standard.bool(forKey: "dropIntoWindows") { preferences.dropIntoWindows = true }
         dockPicker.preferences = preferences
         coordinator.preferences = preferences
         folders.preferences = preferences
@@ -80,9 +82,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.edits.pointerMoved($0)
             Note.pointerMoved($0)
         }
-        pointer.onPress = { [weak self] in self?.dockPicker.pressed($0); self?.shelf.pressed($0); self?.folders.pressed($0); self?.edits.pressed($0) }
-        pointer.onDrag = { [weak self] in self?.folders.dragged($0) }
-        pointer.onRelease = { [weak self] in self?.folders.released() }
+        pointer.onPress = { [weak self] in self?.fileDrag.press(); self?.dockPicker.pressed($0); self?.shelf.pressed($0); self?.folders.pressed($0); self?.edits.pressed($0) }
+        pointer.onDrag = { [weak self] p in
+            guard let self else { return }
+            if self.fileDrag.files.isEmpty { _ = self.fileDrag.moved() }
+            self.folders.dragged(p, holding: self.fileDrag.files)
+            if !self.fileDrag.files.isEmpty { self.dockPicker.dragged(p) }
+        }
+        pointer.onRelease = { [weak self] in self?.folders.released(); self?.dockPicker.released(); self?.fileDrag.end() }
+        pointer.onKey = { [weak self] in self?.dockPicker.typed() }
         pointer.onDoubleTap = { [weak self] p in
             Task { @MainActor in
                 guard let self else { return }

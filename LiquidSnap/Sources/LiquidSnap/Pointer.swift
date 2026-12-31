@@ -8,6 +8,7 @@ final class Pointer {
     var onMove: (CGPoint) -> Void = { _ in }
     var onPress: (CGPoint) -> Void = { _ in }
     var onDrag: (CGPoint) -> Void = { _ in }
+    var onKey: () -> Void = {}
     var onRelease: () -> Void = {}
     var onDoubleTap: (CGPoint) -> Void = { _ in }
     private var tap = DoubleTap()
@@ -34,7 +35,7 @@ final class Pointer {
         case .leftMouseDragged: onDrag(Self.location)
         case .leftMouseUp: onRelease()
         case .leftMouseDown, .rightMouseDown: tap.cancel(); onPress(Self.location)
-        case .keyDown: tap.cancel()
+        case .keyDown: tap.cancel(); onKey()
         case .flagsChanged:
             let flags = event.modifierFlags.intersection([.option, .command, .control, .shift])
             if tap.modifiers(down: flags.contains(.option), alone: flags.subtracting(.option).isEmpty, at: event.timestamp) {

@@ -93,9 +93,9 @@ jobs:
         timeout-minutes: 7
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
-          LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 > out/app-files.log 2>&1 & app=$!
+          LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 -dropIntoWindows 1 > out/app-files.log 2>&1 & app=$!
           sleep 3
-          screencapture -v -V 150 -x out/files.mov & recorder=$!
+          screencapture -v -V 170 -x out/files.mov & recorder=$!
           sleep 1
           status=0
           perl -e 'alarm 230; exec @ARGV' "$bin" --drive-files > out/files.log 2>&1 || status=$?

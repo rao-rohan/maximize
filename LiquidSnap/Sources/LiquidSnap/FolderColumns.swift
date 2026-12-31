@@ -12,7 +12,6 @@ final class FolderColumns {
     var preferences = Preferences() { didSet { hover.delay = preferences.folderDelay } }
     private var hover = Dwell<URL>(delay: 0.5)
     private var steer = Dwell<Target>(delay: 0.3, grace: 60)
-    private var dragCount = NSPasteboard(name: .drag).changeCount
     private var files: [URL] = [] // In hand. Empty when browsing.
     private var under: (url: URL, frame: CGRect)?
     private var asking = false, askedAt = CGPoint.zero
@@ -41,21 +40,18 @@ final class FolderColumns {
     // MARK: Following a drag
 
     func pressed(_ p: CGPoint) {
-        dragCount = NSPasteboard(name: .drag).changeCount
         hover.reset(); under = nil
         if panel != nil, !region.contains(p) { close() }
     }
 
-    func dragged(_ p: CGPoint) {
+    /// - Parameter held: the files being dragged, empty if it's something else.
+    func dragged(_ p: CGPoint, holding held: [URL]) {
         panel?.pointer(at: p, space)
-        guard preferences.dropIntoFolders else { return }
+        guard preferences.dropIntoFolders, !held.isEmpty else { return }
         if files.isEmpty {
-            let board = NSPasteboard(name: .drag)
-            guard panel == nil, board.changeCount != dragCount else { return }
-            dragCount = board.changeCount
-            files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map(\.standardizedFileURL)
+            guard panel == nil else { return } // One of ours, on its way out.
+            files = held
         }
-        guard !files.isEmpty else { return }
         ask(p)
     }
 
@@ -83,6 +79,7 @@ final class FolderColumns {
             }
             asking = false
             guard isDropping else { return }
+            if hit?.url != under?.url { Log.note("holding a file over a folder: \(hit != nil)") }
             under = hit.flatMap { h in files.contains(h.url) ? nil : h }
             rest()
             // The pointer went on while that was being answered, and may have stopped since.

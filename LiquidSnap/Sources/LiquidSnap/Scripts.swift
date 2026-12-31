@@ -29,7 +29,7 @@ enum Archives {
         let folder = files[0].deletingLastPathComponent()
         let to = files.count == 1 ? EditOutput.url(for: files[0], "", ext: "zip") : FileWork.free(String(localized: "Archive") + ".zip", in: folder)
         do {
-            if files.count == 1 { _ = try await Tool.run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", files[0].path, to.path]) }
+            if files.count == 1 { _ = try await Tool.run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc"] + (files[0].hasDirectoryPath || FinderItem.isFolder(files[0]) || (try? files[0].resourceValues(forKeys: [.isPackageKey]))?.isPackage == true ? ["--keepParent"] : []) + [files[0].path, to.path]) }
             else { _ = try await Tool.run("/usr/bin/zip", ["-qry", to.path] + files.map { "./" + $0.lastPathComponent }, in: folder) }
         } catch { try? FileManager.default.removeItem(at: to); throw error }
         return to

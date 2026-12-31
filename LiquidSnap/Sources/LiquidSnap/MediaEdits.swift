@@ -81,7 +81,17 @@ enum MediaEdits {
 
     static func toSize(_ file: URL, bytes: Double) async throws -> URL {
         let asset = AVURLAsset(url: file), time = try await seconds(file)
-        guard try await isVideo(asset) else { return try await audio(file, bitrate: Bitrate.fitting(bytes: bytes, seconds: time), suffix: String(localized: "smaller")) }
+        guard try await isVideo(asset) else {
+            // The encoder only aims at a bitrate, so a file that came out too large is made again.
+            var rate = Bitrate.fitting(bytes: bytes, seconds: time)
+            while true {
+                let made = try await audio(file, bitrate: rate, suffix: String(localized: "smaller"))
+                let size = Double((try? made.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? .max)
+                if size <= bytes { return made }
+                try? FileManager.default.removeItem(at: made)
+                rate *= min(0.9, bytes / size * 0.95)
+            }
+        }
         let rate = Bitrate.fitting(bytes: bytes, seconds: time)
         let preset = rate > 3_500_000 ? AVAssetExportPreset1920x1080 : rate > 1_500_000 ? AVAssetExportPreset1280x720 : AVAssetExportPreset640x480
         let result = try await export(asset, preset, .mp4, EditOutput.url(for: file, String(localized: "smaller"), ext: "mp4"), limit: Int64(bytes * 0.97))
