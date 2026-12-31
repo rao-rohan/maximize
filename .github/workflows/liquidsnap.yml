@@ -17,7 +17,7 @@ jobs:
         os: [macos-26, macos-26-intel, macos-15-intel]
     name: e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: LiquidSnap
@@ -77,12 +77,27 @@ jobs:
           perl -e 'alarm 150; exec @ARGV' "$bin" --drive Finder TextEdit Terminal > out/drive.log 2>&1 || status=$?
           cat out/drive.log; echo ---; cat out/app.log
           sleep 3
+          (sleep 45; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           echo "idle CPU: $(top -l 3 -s 1 -pid $app -stats cpu | tail -1)" | tee out/idle.log
-          (sleep 60; kill -INT $recorder 2>/dev/null) & wait $recorder || true
-          perl -e 'alarm 20; exec @ARGV' screencapture -x out/after.png || true
-          ls -la out
           kill -0 $app || { echo "app crashed"; status=1; }
           kill $app || true
+          exit $status
+      - name: Files and edges, end to end
+        if: always()
+        timeout-minutes: 5
+        run: |
+          bin="$(swift build -c release --show-bin-path)/LiquidSnap"
+          LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 > out/app-files.log 2>&1 & app=$!
+          sleep 3
+          screencapture -v -V 80 -x out/files.mov & recorder=$!
+          sleep 1
+          status=0
+          perl -e 'alarm 150; exec @ARGV' "$bin" --drive-files > out/files.log 2>&1 || status=$?
+          cat out/files.log; echo ---; cat out/app-files.log
+          (sleep 70; kill -INT $recorder 2>/dev/null) & wait $recorder || true
+          kill -0 $app || { echo "app crashed"; status=1; }
+          kill $app; sleep 1
+          echo "screenshot location afterwards: $(defaults read com.apple.screencapture location 2>&1)"
           exit $status
       - uses: actions/upload-artifact@v4
         if: always()

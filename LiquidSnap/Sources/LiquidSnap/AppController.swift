@@ -9,17 +9,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var tuningWindow: NSWindow?
     private var started = false
+    private var terminated: (any DispatchSourceSignal)?
     private let pointer = Pointer()
     private let dockPicker = DockPicker()
+    private let shelf = EdgeShelf()
     private var preferences = Preferences(saved: UserDefaults.standard.data(forKey: "preferences")) {
         didSet {
             UserDefaults.standard.set(preferences.encoded(), forKey: "preferences")
             dockPicker.preferences = preferences
             coordinator.preferences = preferences
+            shelf.preferences = preferences
         }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // `kill` should put the system's screenshot settings back too.
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+        source.resume()
+        terminated = source
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "drop.halffull", accessibilityDescription: "LiquidSnap")
         let menu = NSMenu()
@@ -47,18 +56,33 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startMorphs() {
+        // For the end-to-end test: turns a feature on without touching saved settings elsewhere.
+        if UserDefaults.standard.bool(forKey: "catchScreenshots") { preferences.catchScreenshots = true }
         dockPicker.preferences = preferences
         coordinator.preferences = preferences
+        shelf.preferences = preferences
+        shelf.frames = coordinator.frames
+        shelf.openFrame = { [weak self] in self?.coordinator.open($0) }
+        shelf.start()
         coordinator.dockApp = { [weak self] in self?.dockPicker.hovered }
         pointer.onMove = { [weak self] in
             self?.dockPicker.pointerMoved($0)
             self?.coordinator.pointerMoved($0)
+            self?.shelf.pointerMoved($0)
             Note.pointerMoved($0)
         }
-        pointer.onPress = { [weak self] in self?.dockPicker.pressed($0) }
-        pointer.onDoubleTap = { [weak self] p in Task { @MainActor in _ = await self?.dockPicker.openNow(at: p) } }
+        pointer.onPress = { [weak self] in self?.dockPicker.pressed($0); self?.shelf.pressed($0) }
+        pointer.onDoubleTap = { [weak self] p in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.shelf.openNow(at: p) { return }
+                _ = await self.dockPicker.openNow(at: p)
+            }
+        }
         pointer.start()
     }
+
+    func applicationWillTerminate(_ notification: Notification) { shelf.stop() }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -85,6 +109,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item)
         }
         add("Windows from the Dock", #selector(toggleDock), on: preferences.dockOnRest)
+        add("Screenshots at the Edge", #selector(toggleShelf), on: preferences.catchScreenshots)
         let looks = NSMenu()
         for look in Look.available {
             let item = NSMenuItem(title: look.name, action: #selector(chooseLook(_:)), keyEquivalent: "")
@@ -102,6 +127,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggle() { coordinator.isEnabled.toggle() }
+    @objc private func toggleShelf() { preferences.catchScreenshots.toggle() }
     @objc private func toggleDock() { preferences.dockOnRest.toggle() }
     @objc private func chooseLook(_ item: NSMenuItem) {
         if let look = (item.representedObject as? String).flatMap(Look.init) { preferences.look = look }

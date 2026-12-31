@@ -14,6 +14,16 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var joinLimit = 0
     public var melt = true
     public var frameName = NameDisplay.hover
+    public var catchScreenshots = false
+    public var catchAirDrops = false
+    public var extraShelfFolder: String?
+    public var edgeIsLeft = true
+    public var edgeDelay = 0.25
+    public var peek = true
+    public var skipThumbnail = false
+    public var framesAtEdge = true
+    /// 0 keeps everything.
+    public var trashAfterDays = 0
 
     public init() {}
 
@@ -24,11 +34,12 @@ public struct Preferences: Codable, Equatable, Sendable {
         self.init()
         let decode = { (d: Data) in try? JSONSerialization.jsonObject(with: d) as? [String: Any] }
         guard let saved, let old = decode(saved), var all = decode(encoded()) else { return }
-        for (key, value) in old where all[key] != nil {
+        for (key, value) in old {
             let previous = all[key]
             all[key] = value
             let data = try? JSONSerialization.data(withJSONObject: all)
             if let data, let next = try? JSONDecoder().decode(Self.self, from: data) { self = next } else { all[key] = previous }
+            // Unknown keys decode fine and are simply ignored.
         }
     }
 }

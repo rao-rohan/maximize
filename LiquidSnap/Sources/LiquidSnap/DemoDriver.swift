@@ -15,7 +15,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
-            await run()
+            if CommandLine.arguments.contains("--drive-files") { await files() } else { await run() }
             print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
             fflush(stdout)
             exit(failures == 0 ? 0 : 1)
@@ -255,7 +255,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     }
 
     /// Every button LiquidSnap shows, as another app sees them, through Accessibility.
-    private func buttons() async -> [(label: String, frame: CGRect)] {
+    private func buttons() async -> [(label: String, frame: CGRect)] { await elements(kAXButtonRole) }
+
+    private func elements(_ role: String) async -> [(label: String, frame: CGRect)] {
         let me = ProcessInfo.processInfo.processIdentifier
         let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         guard let pid = list.first(where: { $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowOwnerPID as String] as? Int32 != me })?[kCGWindowOwnerPID as String] as? Int32 else { return [] }
@@ -265,7 +267,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             var found: [(String, CGRect)] = []
             func walk(_ e: AXUIElement, _ depth: Int) {
                 guard depth < 12 else { return }
-                if (try? AXWindow.copy(e, kAXRoleAttribute)) as? String == kAXButtonRole,
+                if (try? AXWindow.copy(e, kAXRoleAttribute)) as? String == role,
                    let label = (try? AXWindow.copy(e, kAXDescriptionAttribute)) as? String, let f = try? AXWindow.frame(of: e) {
                     found.append((label, f))
                     return
@@ -276,6 +278,137 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             return found
         }
     }
+
+    // MARK: Files and edges
+
+    private var home: URL { FileManager.default.homeDirectoryForCurrentUser }
+
+    private func files() async {
+        _ = started
+        await probe()
+        await shelf()
+    }
+
+    private func buttonNamed(_ prefix: String) async -> CGRect? { await buttons().first { $0.label.hasPrefix(prefix) }?.frame }
+
+    /// Prints what other apps expose, to build against facts instead of guesses.
+    private func probe() async {
+        func describe(_ e: AXUIElement) -> String {
+            var names: CFArray?
+            AXUIElementCopyAttributeNames(e, &names)
+            return (names as? [String] ?? []).filter { !["AXChildren", "AXParent", "AXWindow", "AXTopLevelUIElement", "AXChildrenInNavigationOrder"].contains($0) }.map { n in
+                "\(n)=\((try? AXWindow.copy(e, n)).map { String(describing: $0).replacingOccurrences(of: "\n", with: " ").prefix(90) } ?? "-")"
+            }.joined(separator: "; ")
+        }
+        func chain(_ p: CGPoint, _ what: String) {
+            var found: AXUIElement?
+            AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &found)
+            var e = found, depth = 0
+            while let now = e, depth < 4 {
+                say("probe \(what) [\(depth)] \(describe(now))")
+                let up = try? AXWindow.copy(now, kAXParentAttribute)
+                e = up.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+                depth += 1
+            }
+        }
+        let screen = NSScreen.screens[0].frame
+        for x in stride(from: screen.width - 20, to: screen.width - 330, by: -30) {
+            var found: AXUIElement?
+            AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), 14, &found)
+            if let found { say("probe menu bar x=\(Int(x)) \(describe(found).prefix(500))") }
+        }
+        let desk = home.appendingPathComponent("Desktop/Probe Folder")
+        try? FileManager.default.createDirectory(at: desk, withIntermediateDirectories: true)
+        try? "x".write(to: home.appendingPathComponent("Desktop/Probe.txt"), atomically: true, encoding: .utf8)
+        await pause(2500)
+        func walk(_ e: AXUIElement, _ depth: Int, _ visit: (AXUIElement) -> Bool) -> Bool {
+            if visit(e) { return true }
+            guard depth < 12 else { return false }
+            for c in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] where walk(c, depth + 1, visit) { return true }
+            return false
+        }
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else { return }
+        let app = AXUIElementCreateApplication(finder.processIdentifier)
+        var seen = Set<String>()
+        _ = walk(app, 0) { e in
+            guard let url = try? AXWindow.copy(e, kAXURLAttribute) else { return false }
+            let role = (try? AXWindow.copy(e, kAXRoleAttribute)) as? String ?? "?"
+            if seen.insert(role).inserted { self.say("probe finder url \(role) \(url) frame \((try? AXWindow.frame(of: e)) ?? .null)") ; if let f = try? AXWindow.frame(of: e) { chain(CGPoint(x: f.midX, y: f.midY), role) } }
+            return seen.count > 6
+        }
+        // The sidebar, a list view and a column view.
+        if let w = await AXQueues.run(pid: finder.processIdentifier, { AXWindow.windows(pid: finder.processIdentifier, appName: "Finder") }).first {
+            await AXQueues.run(pid: w.pid) { w.raise() }
+            await pause(500)
+            if let f = frame(w) { chain(CGPoint(x: f.minX + 90, y: f.minY + 130), "sidebar") }
+        }
+        try? FileManager.default.removeItem(at: desk)
+        try? FileManager.default.removeItem(at: home.appendingPathComponent("Desktop/Probe.txt"))
+    }
+
+    private func shelf() async {
+        let h = NSScreen.screens[0].frame.height
+        // A real screenshot with the system's own shortcut (Command-Shift-3).
+        for down in [true, false] {
+            let key = CGEvent(keyboardEventSource: nil, virtualKey: 20, keyDown: down)
+            key?.flags = [.maskCommand, .maskShift]
+            key?.post(tap: .cghidEventTap)
+        }
+        let folder = home.appendingPathComponent("Pictures/LiquidSnap")
+        func landed() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.filter { !$0.hasPrefix(".") } ?? [] }
+        let asked = clock.now
+        while landed().isEmpty, clock.now - asked < .seconds(12) { await pause(200) }
+        check(!landed().isEmpty, "a real screenshot lands in the shelf's folder: \(landed())")
+        await pause(1500)
+        await move(to: CGPoint(x: 300, y: h / 2), seconds: 0.3)
+        await move(to: CGPoint(x: 0, y: h / 2), seconds: 0.4)
+        await pause(1500)
+        let shown = await shelfItems()
+        check(!shown.isEmpty && Set(shown.map(\.label)).isSubset(of: Set(landed())), "resting at the edge shows it: \(shown.map(\.label))")
+        // Search for a word that can only come from reading the picture.
+        await pause(4000)
+        await type("zebra")
+        await pause(700)
+        check(await shelfItems().isEmpty, "searching for something else hides it")
+        await key(53)
+        await pause(500)
+        check(await !shelfItems().isEmpty, "Escape clears the search")
+        await type("finder")
+        await pause(700)
+        check(await !shelfItems().isEmpty, "it is found by a word in the picture")
+        await key(53)
+        await pause(400)
+        if let first = await shelfItems().first {
+            // Drag it out onto the desktop.
+            await move(to: CGPoint(x: first.frame.midX, y: first.frame.midY), seconds: 0.3)
+            await press()
+            await drag(by: CGPoint(x: 1500 - first.frame.midX, y: 860 - first.frame.midY), seconds: 1.2)
+            await pause(500)
+            await release()
+            await pause(1800)
+            let desktop = (try? FileManager.default.contentsOfDirectory(atPath: home.appendingPathComponent("Desktop").path)) ?? []
+            check(desktop.contains(first.label), "dragging it out drops the file on the desktop: \(desktop)")
+        }
+        await move(to: CGPoint(x: 900, y: h / 2), seconds: 0.4)
+        await pause(1500)
+        check(await shelfItems().isEmpty, "moving away closes the shelf")
+    }
+
+    private func shelfItems() async -> [(label: String, frame: CGRect)] { await elements(kAXImageRole).filter { $0.frame.width > 100 } }
+
+    private func key(_ code: CGKeyCode, _ text: String? = nil, _ flags: CGEventFlags = []) async {
+        for down in [true, false] {
+            let key = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+            key?.flags = flags
+            if let text {
+                let unit = Array(text.utf16)
+                key?.keyboardSetUnicodeString(stringLength: unit.count, unicodeString: unit)
+            }
+            key?.post(tap: .cghidEventTap)
+        }
+        await pause(90)
+    }
+    private func type(_ text: String) async { for c in text { await key(0, String(c)) } }
 
     // MARK: Windows
 

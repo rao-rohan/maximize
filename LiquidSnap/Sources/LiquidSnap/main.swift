@@ -4,7 +4,7 @@ import AppKit
 private enum App {
     // NSApplication.delegate is weak; this keeps the controller alive.
     static let controller: any NSApplicationDelegate =
-        CommandLine.arguments.contains("--drive") ? DemoDriver() : AppController()
+        CommandLine.arguments.contains { $0.hasPrefix("--drive") } ? DemoDriver() : AppController()
 
     static func run() {
         let app = NSApplication.shared
