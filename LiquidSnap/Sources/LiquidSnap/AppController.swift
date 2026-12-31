@@ -17,16 +17,47 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let edits = EditPanel()
     private let menuBar = MenuBar()
     private let fileDrag = FileDrag()
+    private let hotKey = HotKey()
+    private lazy var model = SettingsModel(preferences)
+    private var settingsWindow: NSWindow?, welcomeWindow: NSWindow?
+    private var isPaused = false { didSet { if isPaused != oldValue { pauseChanged() } } }
     private var preferences = Preferences(saved: UserDefaults.standard.data(forKey: "preferences")) {
         didSet {
+            guard preferences != oldValue else { return }
             UserDefaults.standard.set(preferences.encoded(), forKey: "preferences")
-            dockPicker.preferences = preferences
-            coordinator.preferences = preferences
-            shelf.preferences = preferences
-            folders.preferences = preferences
-            edits.preferences = preferences
-            menuBar.preferences = preferences
+            model.preferences = preferences
+            spread()
         }
+    }
+
+    /// Hands the settings to every part.
+    private func spread() {
+        dockPicker.preferences = preferences
+        coordinator.preferences = preferences
+        coordinator.isEnabled = preferences.joinWindows && !isPaused
+        shelf.preferences = preferences
+        folders.preferences = preferences
+        edits.preferences = preferences
+        menuBar.preferences = preferences
+        switch preferences.shortcut {
+        case .doubleTap(let key):
+            hotKey.clear()
+            pointer.watched = switch key { case .option: .option; case .control: .control; case .command: .command }
+        case .keys(let code, let modifiers, _):
+            pointer.watched = nil
+            if !hotKey.set(code: code, modifiers: modifiers) {
+                // Keys that would do nothing are worse than the usual shortcut.
+                model.shortcutTaken = true
+                preferences.shortcut = .doubleTap(.option)
+            }
+        }
+    }
+
+    private func pauseChanged() {
+        coordinator.isEnabled = preferences.joinWindows && !isPaused
+        menuBar.isRunning = !isPaused
+        if isPaused { shelf.stop(); dockPicker.close(); folders.close(); edits.close() } else { shelf.start() }
+        statusItem?.button?.appearsDisabled = isPaused
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -42,7 +73,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         statusItem = item
-        startWhenAllowed(ask: true)
+        let isNew = !UserDefaults.standard.bool(forKey: "welcomed")
+        UserDefaults.standard.set(true, forKey: "welcomed")
+        if isNew, !UserDefaults.standard.bool(forKey: "skipWelcome") { showWelcome() }
+        startWhenAllowed(ask: !isNew)
     }
 
     /// Accessibility can be granted while the app runs, so this re-checks until it is.
@@ -52,7 +86,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             started = true
             coordinator.start()
             startMorphs()
-            if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+            if !CGPreflightScreenCaptureAccess(), welcomeWindow?.isVisible != true { CGRequestScreenCaptureAccess() }
+            // For the end-to-end test.
+            if UserDefaults.standard.bool(forKey: "showSettings") { showSettings() }
             return
         }
         if ask { requestAccessibility() }
@@ -67,11 +103,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // For the end-to-end test: turns a feature on without touching saved settings elsewhere.
         if UserDefaults.standard.bool(forKey: "catchScreenshots") { preferences.catchScreenshots = true }
         if UserDefaults.standard.bool(forKey: "dropIntoWindows") { preferences.dropIntoWindows = true }
-        dockPicker.preferences = preferences
-        coordinator.preferences = preferences
-        folders.preferences = preferences
-        edits.preferences = preferences
-        menuBar.preferences = preferences
+        spread()
+        menuBar.isRunning = true
         menuBar.onSetEdge = { [weak self] in self?.preferences.barEdge = $0 }
         shelf.workOn = { [weak self] in let p = Pointer.location; self?.edits.open($0, beside: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)) }
         shelf.preferences = preferences
@@ -80,6 +113,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shelf.start()
         coordinator.dockApp = { [weak self] in self?.dockPicker.hovered }
         pointer.onMove = { [weak self] in
+            guard self?.isPaused == false else { return }
             self?.dockPicker.pointerMoved($0)
             self?.coordinator.pointerMoved($0)
             if self?.menuBar.claims($0) != true { self?.shelf.pointerMoved($0) }
@@ -90,25 +124,29 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         pointer.onPress = { [weak self] in self?.fileDrag.press(); self?.dockPicker.pressed($0); self?.shelf.pressed($0); self?.folders.pressed($0); self?.edits.pressed($0); self?.menuBar.pressed($0) }
         pointer.onDrag = { [weak self] p in
-            guard let self else { return }
+            guard let self, !self.isPaused else { return }
             if self.fileDrag.files.isEmpty { _ = self.fileDrag.moved() }
             self.folders.dragged(p, holding: self.fileDrag.files)
             if !self.fileDrag.files.isEmpty { self.dockPicker.dragged(p) }
         }
         pointer.onRelease = { [weak self] in self?.folders.released(); self?.dockPicker.released(); self?.fileDrag.end() }
         pointer.onKey = { [weak self] in self?.dockPicker.typed() }
-        pointer.onDoubleTap = { [weak self] p in
-            Task { @MainActor in
-                guard let self else { return }
-                if await self.menuBar.openNow(at: p) { return }
-                if self.shelf.openNow(at: p) { return }
-                if await self.dockPicker.openNow(at: p) { return }
-                guard let hit = await AXQueues.run(pid: -1, { FinderItem.files(at: p) }), let first = hit.urls.first else { return }
-                if FinderItem.isFolder(first), hit.urls.count == 1 { if self.preferences.takeFilesOut { self.folders.browse(first, at: p, over: hit.frame) } }
-                else if self.preferences.editFiles { self.edits.open(hit.urls, beside: hit.frame) }
-            }
-        }
+        pointer.onDoubleTap = { [weak self] in self?.shortcut(at: $0) }
+        hotKey.onPress = { [weak self] in self?.shortcut(at: Pointer.location) }
         pointer.start()
+    }
+
+    /// The shortcut does what fits what is under the pointer.
+    private func shortcut(at p: CGPoint) {
+        guard !isPaused else { return }
+        Task { @MainActor in
+            if await menuBar.openNow(at: p) { return }
+            if shelf.openNow(at: p) { return }
+            if await dockPicker.openNow(at: p) { return }
+            guard let hit = await AXQueues.run(pid: -1, { FinderItem.files(at: p) }), let first = hit.urls.first else { return }
+            if FinderItem.isFolder(first), hit.urls.count == 1 { if preferences.takeFilesOut { folders.browse(first, at: p, over: hit.frame) } }
+            else if preferences.editFiles { edits.open(hit.urls, beside: hit.frame) }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) { shelf.stop() }
@@ -125,7 +163,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !AXIsProcessTrusted() { add("Allow Accessibility (needed to move windows)…", #selector(requestAccessibility)) }
         if !CGPreflightScreenCaptureAccess() { add("Allow Screen Recording (needed for animation)…", #selector(requestScreenRecording)) }
         if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-        add("Snapping", #selector(toggle), on: coordinator.isEnabled)
+        add(isPaused ? "Resume LiquidSnap" : "Pause LiquidSnap", #selector(togglePause))
+        menu.addItem(.separator())
         add("Undo", #selector(undo), "z")
         add("Collapse Group into Dock", #selector(collapseGroup), "m")
         add("Restore Group", #selector(restoreGroup), "r")
@@ -137,8 +176,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.submenu = saved
             menu.addItem(item)
         }
-        add("Windows from the Dock", #selector(toggleDock), on: preferences.dockOnRest)
-        add("Screenshots at the Edge", #selector(toggleShelf), on: preferences.catchScreenshots)
+        menu.addItem(ActionItem(String(localized: "Finder"), on: preferences.dropIntoFolders) { [weak self] in self?.preferences.dropIntoFolders.toggle() })
+        menu.addItem(ActionItem(String(localized: "Menu Bar"), on: preferences.barOnRest) { [weak self] in self?.preferences.barOnRest.toggle() })
+        menu.addItem(ActionItem(String(localized: "Dock"), on: preferences.dockOnRest) { [weak self] in self?.preferences.dockOnRest.toggle() })
+        menu.addItem(ActionItem(String(localized: "Edge"), on: preferences.catchScreenshots) { [weak self] in self?.preferences.catchScreenshots.toggle() })
+        menu.addItem(ActionItem(String(localized: "Windows"), on: preferences.joinWindows) { [weak self] in self?.preferences.joinWindows.toggle() })
         let looks = NSMenu()
         for look in Look.available {
             let item = NSMenuItem(title: look.name, action: #selector(chooseLook(_:)), keyEquivalent: "")
@@ -151,13 +193,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lookItem.submenu = looks
         menu.addItem(lookItem)
         menu.addItem(.separator())
+        menu.addItem(ActionItem(String(localized: "Settings…")) { [weak self] in self?.showSettings() })
         add("Tuning…", #selector(showTuning))
         add("Quit LiquidSnap", #selector(quit))
     }
 
-    @objc private func toggle() { coordinator.isEnabled.toggle() }
-    @objc private func toggleShelf() { preferences.catchScreenshots.toggle() }
-    @objc private func toggleDock() { preferences.dockOnRest.toggle() }
+    @objc private func togglePause() { isPaused.toggle() }
     @objc private func chooseLook(_ item: NSMenuItem) {
         if let look = (item.representedObject as? String).flatMap(Look.init) { preferences.look = look }
     }
@@ -170,6 +211,38 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
     @objc private func requestScreenRecording() { CGRequestScreenCaptureAccess() }
+
+    private func window(_ view: some View, _ title: String, _ style: NSWindow.StyleMask) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.title = title
+        window.styleMask = style
+        window.isReleasedWhenClosed = false
+        window.center()
+        return window
+    }
+
+    func showSettings() {
+        model.onChange = { [weak self] in if self?.preferences != $0 { self?.preferences = $0 } }
+        model.store = coordinator.frames
+        model.openFrame = { [weak self] in self?.coordinator.open($0) }
+        model.bringIn = { [weak self] in self?.shelf.bringIn() ?? 0 }
+        model.retakeIcons = { [weak self] in Task { await self?.menuBar.photograph() } }
+        model.showGuide = { [weak self] in self?.showWelcome() }
+        model.refresh()
+        let window = settingsWindow ?? window(SettingsView(model: model), "LiquidSnap", [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView])
+        settingsWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func showWelcome() {
+        model.onChange = { [weak self] in if self?.preferences != $0 { self?.preferences = $0 } }
+        welcomeWindow?.close()
+        let new = window(WelcomeView(model: model) { [weak self] in self?.welcomeWindow?.close() }, String(localized: "Welcome to LiquidSnap"), [.titled, .closable])
+        welcomeWindow = new
+        NSApp.activate(ignoringOtherApps: true)
+        new.makeKeyAndOrderFront(nil)
+    }
 
     @objc private func showTuning() {
         if tuningWindow == nil {

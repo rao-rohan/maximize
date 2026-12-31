@@ -7,6 +7,8 @@ public enum NameDisplay: String, Codable, CaseIterable, Sendable { case hover, a
 /// Everything the user can switch. Saved as JSON.
 public struct Preferences: Codable, Equatable, Sendable {
     public var look = Look.liquid
+    public var shortcut = Shortcut.doubleTap(.option)
+    public var joinWindows = true
     public var dockOnRest = true
     public var dockDelay = 0.25
     public var dockMinimized = true

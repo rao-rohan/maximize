@@ -11,6 +11,8 @@ final class Pointer {
     var onKey: () -> Void = {}
     var onRelease: () -> Void = {}
     var onDoubleTap: (CGPoint) -> Void = { _ in }
+    /// The key to tap twice, or nil when the shortcut is something else.
+    var watched: NSEvent.ModifierFlags? = .option
     private var tap = DoubleTap()
     private var monitors: [Any] = []
 
@@ -38,7 +40,8 @@ final class Pointer {
         case .keyDown: tap.cancel(); onKey()
         case .flagsChanged:
             let flags = event.modifierFlags.intersection([.option, .command, .control, .shift])
-            if tap.modifiers(down: flags.contains(.option), alone: flags.subtracting(.option).isEmpty, at: event.timestamp) {
+            guard let watched else { return }
+            if tap.modifiers(down: flags.contains(watched), alone: flags.subtracting(watched).isEmpty, at: event.timestamp) {
                 onDoubleTap(Self.location)
             }
         default: break

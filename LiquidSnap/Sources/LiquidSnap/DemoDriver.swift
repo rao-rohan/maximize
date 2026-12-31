@@ -15,6 +15,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
+            if CommandLine.arguments.contains("--drive-settings") { await SettingsPictures.take(); exit(0) }
             if CommandLine.arguments.contains("--drive-edits") { exit(await EditCheck.run() == 0 ? 0 : 1) }
             if CommandLine.arguments.contains("--extra") { // Another app's menu bar icon, for the test.
                 extra = NSStatusBar.system.statusItem(withLength: 30)
@@ -537,7 +538,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         guard let other = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == "ExtraTest" })?.processIdentifier else { check(false, "test setup: another menu bar app"); return }
         let x = await AXQueues.run(pid: other) { BarItems.all([(other, "", nil)]).first?.item.frame.minX }
         check(x.map { $0 < 0 } ?? false, "another app's menu bar icon is put away: \(String(describing: x))")
-        guard let arrow = await buttonNamed("Menu bar apps") ?? barArrow() else { check(false, "the arrow is in the menu bar"); return }
+        guard let arrow = await barArrow() else { check(false, "the arrow is in the menu bar"); return }
         await move(to: CGPoint(x: arrow.midX, y: arrow.midY), seconds: 0.4)
         await pause(1800)
         let apps = await buttons().map(\.label)
@@ -551,7 +552,11 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         let me = ProcessInfo.processInfo.processIdentifier
         let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         guard let pid = list.first(where: { $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowOwnerPID as String] as? Int32 != me })?[kCGWindowOwnerPID as String] as? Int32 else { return nil }
-        return await AXQueues.run(pid: pid) { BarItems.all([(pid, "", nil)]).map(\.item.frame).filter { $0.width < 60 && $0.minX > 0 }.min { $0.minX < $1.minX } }
+        let frames: [CGRect] = await AXQueues.run(pid: pid) { BarItems.all([(pid, "", nil)]).map(\.item.frame) }
+        // The app's own icon is there too; the arrow was added after it, further left or right.
+        say("LiquidSnap's menu bar items: \(frames)")
+        let small = frames.filter { $0.width < 60 && $0.minX > 0 }
+        return small.min { a, b in a.minX < b.minX }
     }
 
     private func doubleTap() async {

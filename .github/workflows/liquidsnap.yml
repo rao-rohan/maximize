@@ -69,7 +69,7 @@ jobs:
         run: |
           # A system tool records this disposable machine's screen. The app never writes captures.
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
-          LIQUIDSNAP_LOG=1 "$bin" > out/app.log 2>&1 & app=$!
+          LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 > out/app.log 2>&1 & app=$!
           sleep 4
           screencapture -v -V 95 -x out/demo.mov & recorder=$!
           sleep 2
@@ -107,6 +107,11 @@ jobs:
           kill $app $extra; sleep 1
           echo "screenshot location afterwards: $(defaults read com.apple.screencapture location 2>&1)"
           exit $status
+      - name: Pictures of the settings
+        if: always()
+        timeout-minutes: 3
+        run: |
+          perl -e 'alarm 60; exec @ARGV' "$(swift build -c release --show-bin-path)/LiquidSnap" --drive-settings out/settings
       - uses: actions/upload-artifact@v4
         if: always()
         with:

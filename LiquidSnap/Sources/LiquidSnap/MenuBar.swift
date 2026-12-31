@@ -82,12 +82,13 @@ final class MenuBar: NSObject, NSMenuDelegate {
         ask(p)
     }
 
-    /// The top third of the chosen edge brings the drip out at the side.
+    /// The chosen edge brings the drip out at the side. Shared with the shelf, it has the lower half.
     func claims(_ p: CGPoint) -> Bool {
         guard preferences.barEdge != "off", let screen = NSScreen.screens.first(where: { space.flip($0.frame).insetBy(dx: -1, dy: -1).contains(p) }) else { return false }
-        let f = space.flip(screen.frame)
-        guard p.y > f.minY + 40, p.y < f.minY + f.height / 3 else { return false }
-        return preferences.barEdge == "left" ? p.x <= f.minX + 1 : p.x >= f.maxX - 2
+        let f = space.flip(screen.frame), left = preferences.barEdge == "left"
+        let shared = left == preferences.edgeIsLeft && (preferences.catchScreenshots || preferences.catchAirDrops || preferences.extraShelfFolder != nil)
+        guard p.y > (shared ? f.midY : f.minY + 40), p.y < f.maxY - 40 else { return false }
+        return left ? p.x <= f.minX + 1 : p.x >= f.maxX - 2
     }
 
     func pressed(_ p: CGPoint) {
@@ -214,7 +215,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         guard let edge, edge != DockIcons.edge.rawValue else { return }
         close(); isPinned = false
         onSetEdge(edge)
-        Note.show(String(localized: "It now also comes out when you touch the top of that edge"), look: preferences.look, seconds: 4)
+        Note.show(String(localized: "It now also comes out when you touch that edge"), look: preferences.look, seconds: 4)
     }
 
     // MARK: Apps under the arrow
@@ -222,6 +223,8 @@ final class MenuBar: NSObject, NSMenuDelegate {
     /// macOS 26 keeps every icon in one window of its own, where a wide neighbour moves nothing.
     static var canPutAway: Bool { if #available(macOS 26, *) { false } else { true } }
 
+    /// Off while paused, so the icons come back.
+    var isRunning = false { didSet { if isRunning != oldValue { if !isRunning { isPinned = false; close() }; arrange() } } }
     private var arrow: NSStatusItem?, divider: NSStatusItem?
     private var pictures: [pid_t: NSImage] = [:]
     private var isArranging = false
@@ -235,7 +238,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
     /// Puts the arrow and the divider in place, or takes them away so every icon is back.
     func arrange() {
         guard Self.canPutAway else { return }
-        guard preferences.barApps else {
+        guard preferences.barApps, isRunning else {
             for item in [divider, arrow] { if let item { NSStatusBar.system.removeStatusItem(item) } }
             divider = nil; arrow = nil
             return
@@ -245,7 +248,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         Task { @MainActor in
             defer { isArranging = false }
             let found = await everything(), end = NSScreen.screens.first?.frame.maxX ?? 0
-            guard preferences.barApps else { return }
+            guard preferences.barApps, isRunning else { return }
             await photograph(found)
             let place = BarOrder.divider(found.map(\.item).filter { $0.frame.minX > 0 }, barEnd: end)
             // Where macOS remembers a status item's place, counted from the right end of the bar.
@@ -327,7 +330,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
                 if !open { break }
                 try? await Task.sleep(for: .milliseconds(250))
             }
-            if preferences.barApps { hide(true) }
+            if divider != nil { hide(true) }
         }
     }
 
@@ -362,7 +365,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
                 await post(.mouseMoved, back)
             }
             try? await Task.sleep(for: .milliseconds(400))
-            if preferences.barApps { hide(true) }
+            if divider != nil { hide(true) }
         }
     }
 }
