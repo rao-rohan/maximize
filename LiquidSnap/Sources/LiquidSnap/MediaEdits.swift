@@ -93,12 +93,18 @@ enum MediaEdits {
             }
         }
         let rate = Bitrate.fitting(bytes: bytes, seconds: time)
-        let preset = rate > 3_500_000 ? AVAssetExportPreset1920x1080 : rate > 1_500_000 ? AVAssetExportPreset1280x720 : AVAssetExportPreset640x480
-        let result = try await export(asset, preset, .mp4, EditOutput.url(for: file, String(localized: "smaller"), ext: "mp4"), limit: Int64(bytes * 0.97))
-        // The encoder treats the limit as a wish, and at worst stops early. Neither is acceptable.
-        let size = Double((try? result.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? .max)
-        guard size <= bytes, try await seconds(result) > time * 0.98 else { try? FileManager.default.removeItem(at: result); throw EditError.nothingFound }
-        return result
+        // The encoder treats the limit as a wish, and at worst stops early. Neither is acceptable,
+        // so ask for less, then for a smaller picture, until it fits.
+        let presets = [AVAssetExportPreset1920x1080, AVAssetExportPreset1280x720, AVAssetExportPreset640x480, AVAssetExportPresetMediumQuality, AVAssetExportPresetLowQuality]
+        for preset in presets.dropFirst(rate > 3_500_000 ? 0 : rate > 1_500_000 ? 1 : 2) {
+            for share in [0.97, 0.7] {
+                let result = try await export(asset, preset, .mp4, EditOutput.url(for: file, String(localized: "smaller"), ext: "mp4"), limit: Int64(bytes * share))
+                let size = Double((try? result.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? .max)
+                if size <= bytes, try await seconds(result) > time * 0.98 { return result }
+                try? FileManager.default.removeItem(at: result)
+            }
+        }
+        throw EditError.nothingFound
     }
 
     static func gif(_ file: URL, from: Double, to: Double, width: Int = 480, rate: Double = 12) async throws -> URL {

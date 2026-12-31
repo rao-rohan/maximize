@@ -157,6 +157,7 @@ final class EdgeShelf {
                 try? VNImageRequestHandler(url: url).perform([request])
                 return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
             }.value
+            Log.note("words read in a picture: \(text?.split(separator: " ").count ?? -1)")
             guard let self, let text else { return }
             words[name] = text
             words = words.filter { self.known.contains($0.key) }

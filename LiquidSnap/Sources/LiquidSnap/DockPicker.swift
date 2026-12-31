@@ -77,7 +77,13 @@ final class DockPicker {
         guard holding else { return } // A plain click is for the drop it is on.
         holding = false; inside = nil
         dropBead()
-        if panel != nil { close() } // Let go on an icon or beside the windows: nothing is left out.
+        // Let go on an icon or beside the windows: nothing is left out. The drop itself comes just after.
+        if panel != nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                if visit == nil, !holding { close() }
+            }
+        }
         dwell.reset(); timer?.cancel(); hovered = nil
     }
 
@@ -97,6 +103,7 @@ final class DockPicker {
             }
             if goal != card.goal { card.move(to: goal); panel.wake() }
         }
+        panel.pointer(at: p, space)
         guard let i = homes.firstIndex(where: { $0.contains(q) }) else { inside = nil; return }
         let now = ProcessInfo.processInfo.systemUptime
         if inside?.card !== cards[i] || hypot(p.x - (inside?.at.x ?? 0), p.y - (inside?.at.y ?? 0)) > 14 {
@@ -277,6 +284,16 @@ final class DockPicker {
         visible = cards; homes = cards.map(\.goal)
         updateRegion()
         panel.add(cards)
+        if holding, app.url.lastPathComponent != "Finder.app" {
+            // Over the icon, or the Dock would spread out every window of the app a moment later.
+            // Letting go on it still opens the file in the app.
+            let zone = DropZone(frame: panel.local(app.frame.insetBy(dx: -4, dy: -4), space))
+            zone.accepts = { _ in .generic }
+            zone.onDropURLs = { urls in NSWorkspace.shared.open(urls, withApplicationAt: app.url, configuration: .init()) }
+            panel.setZone(zone)
+        } else if holding {
+            panel.setZone(DropZone(frame: panel.local(app.frame.insetBy(dx: -4, dy: -4), space))) // Finder's icon takes no files.
+        }
         if !holding { panel.pointer(at: Pointer.location, space) } // The file must reach what is below.
         cards.first?.view.isSelected = true
 

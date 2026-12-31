@@ -49,6 +49,7 @@ final class FolderColumns {
     /// - Parameter held: the files being dragged, empty if it's something else.
     func dragged(_ p: CGPoint, holding held: [URL]) {
         panel?.pointer(at: p, space)
+        cover?.panel.pointer(at: p, space)
         guard preferences.dropIntoFolders, !held.isEmpty else { return }
         if files.isEmpty {
             guard panel == nil else { return } // One of ours, on its way out.
@@ -64,6 +65,7 @@ final class FolderColumns {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
             if isDropping, NSEvent.pressedMouseButtons == 0 { close(); files = [] }
+            uncover()
         }
     }
 
@@ -83,12 +85,33 @@ final class FolderColumns {
             guard isDropping else { return }
             if hit?.url != under?.url { Log.note("holding a file over a folder: \(hit != nil)") }
             under = hit.flatMap { h in files.contains(h.url) ? nil : h }
+            coverUnder()
             rest()
             // The pointer went on while that was being answered, and may have stopped since.
             let now = Pointer.location
             if now != askedAt { ask(now) }
         }
     }
+
+    /// Lies over the folder under the file from the first moment, or on a slow Mac Finder opens
+    /// that folder before the columns are out. Letting go on it drops the file in, as in Finder.
+    private var cover: (panel: MorphPanel, folder: URL)?
+    private func coverUnder() {
+        guard panel == nil, let under else { uncover(); return }
+        guard cover?.folder != under.url else { return }
+        uncover()
+        guard let screen = NSScreen.screens.first(where: { space.flip($0.frame).intersects(under.frame) }) else { return }
+        let new = MorphPanel(screen: screen), folder = under.url
+        new.takesKeyboard = false
+        let zone = DropZone(frame: new.local(under.frame, space))
+        zone.accepts = { [weak self] in self?.operation($0) ?? [] }
+        zone.onDrop = { [weak self] copy in self?.place(in: folder, copy: copy) }
+        new.setZone(zone)
+        new.orderFrontRegardless()
+        new.pointer(at: Pointer.location, space)
+        cover = (new, folder)
+    }
+    private func uncover() { cover?.panel.orderOut(nil); cover = nil }
 
     private func rest() {
         let now = ProcessInfo.processInfo.systemUptime, p = Pointer.location
@@ -132,6 +155,7 @@ final class FolderColumns {
             panel.setZone(zone)
         }
         add(folder, after: nil, from: origin)
+        uncover()
     }
     private var base = CGRect.null
 
@@ -257,6 +281,10 @@ final class FolderColumns {
         var folder = column.folder
         if case .row(let i) = spot { folder = column.rows[i].url }
         else if column.isSearch { return }
+        place(in: folder, copy: copy)
+    }
+
+    private func place(in folder: URL, copy: Bool) {
         let moving = files
         files = []
         for f in moving { destinations.record(f.lastPathComponent, to: folder.path, at: Date()) }
@@ -399,14 +427,19 @@ final class FolderColumns {
 
 /// Takes a drag without showing anything.
 @MainActor
-private final class DropZone: NSView {
+final class DropZone: NSView {
     var accepts: (any NSDraggingInfo) -> NSDragOperation = { _ in [] }
     var onDrop: (Bool) -> Void = { _ in }
+    var onDropURLs: ([URL]) -> Void = { _ in }
     override init(frame: NSRect) { super.init(frame: frame); registerForDraggedTypes([.fileURL]) }
     required init?(coder: NSCoder) { nil }
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { accepts(sender) }
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { accepts(sender) }
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { onDrop(NSEvent.modifierFlags.contains(.option)); return true }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        onDrop(NSEvent.modifierFlags.contains(.option))
+        onDropURLs(sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
+        return true
+    }
 }
 
 @MainActor
