@@ -114,8 +114,13 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             key?.flags = [.maskControl, .maskAlternate]
             key?.post(tap: .cghidEventTap)
         }
-        await pause(3500)
-        check(frame(main) == m3 && frame(second) == s3 && frame(third) == t3, "restore returns every window to its place")
+        // The Dock brings windows back one at a time, which takes over 4 s on a slow Mac.
+        let asked = clock.now
+        func restored() -> Bool { frame(main) == m3 && frame(second) == s3 && frame(third) == t3 }
+        while !restored(), clock.now - asked < .seconds(10) { await pause(100) }
+        check(restored(), "restore returns every window to its place")
+        await pause(1500)
+        check(restored(), "and they stay there")
         let leftover = (CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []).filter {
             $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.statusWindow))
         }
