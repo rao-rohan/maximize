@@ -309,6 +309,17 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         _ = started
         letGoOfModifiers()
         guard let main = await window(of: "TextEdit"), let second = await window(of: "Terminal") else { check(false, "test setup: TextEdit and Terminal have windows"); return }
+        // Nothing in the way.
+        let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier
+        var finderWindows: [AXWindow] = []
+        if let finder {
+            finderWindows = await AXQueues.run(pid: finder) {
+                let all = AXWindow.windows(pid: finder, appName: "Finder", minimizedToo: true)
+                for w in all where !w.isMinimized { w.setMinimized(true) }
+                return all
+            }
+            await pause(3000)
+        }
         let a = CGRect(x: 180, y: 120, width: 620, height: 560), b = CGRect(x: 1080, y: 240, width: 560, height: 360)
         await place(main, a); await place(second, b)
         for w in [main, second] { await AXQueues.run(pid: w.pid) { w.raise() } }
@@ -338,20 +349,21 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
         check(await join(), "they join again")
         // A click on one brings the other forward too.
-        if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier,
-           let cover = await AXQueues.run(pid: finder, { AXWindow.windows(pid: finder, appName: "Finder").first }) {
-            await place(cover, CGRect(x: 240, y: 200, width: 420, height: 300))
+        if let finder, let cover = finderWindows.first {
+            await AXQueues.run(pid: finder) { cover.setMinimized(false) }
+            await pause(1200)
+            await place(cover, CGRect(x: 240, y: 200, width: 560, height: 420))
             await AXQueues.run(pid: finder) { cover.raise() }
             NSRunningApplication(processIdentifier: finder)?.activate()
             await pause(1200)
-            if let s = frame(second) { await move(to: CGPoint(x: s.midX, y: s.midY), seconds: 0.4); await press(); await release() }
+            if let s = frame(second) { await move(to: CGPoint(x: s.maxX - 60, y: s.maxY - 60), seconds: 0.4); await press(); await release() }
             await pause(1500)
             let order = ListedWindow.current().map(\.key)
             let at = [main, second, cover].map { w in w.windowID.flatMap { order.firstIndex(of: $0) } ?? 99 }
             check(max(at[0], at[1]) < at[2], "a click on one brings both in front of another window: \(at)")
             await AXQueues.run(pid: finder) { cover.setMinimized(true) }
             await pause(1500)
-        }
+        } else { check(false, "test setup: a Finder window") }
 
         // The glass: right-click, save as a frame.
         guard let m1 = frame(main), let s1 = frame(second) else { check(false, "still on screen"); return }
@@ -416,7 +428,8 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await release()
             option = false; letGoOfModifiers()
             await pause(1500)
-            check(frame(second).map { abs($0.height - f.height) <= 3 } == true, "with Option held nothing joins: \(frame(second) ?? .null)")
+            // macOS 15 and later may tile the window itself on an Option-drag, so only the join is checked.
+            check(isAt(main, m) && frame(second).map { abs($0.minX - m.maxX - 10) > 3 } == true, "with Option held nothing joins: \(frame(second) ?? .null)")
         }
 
         // Down with the yellow button, back with a click in the Dock.
@@ -651,7 +664,14 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await pause(150)
         await drag(by: CGPoint(x: icon.midX - source.midX, y: icon.midY - source.midY), seconds: 1)
         await hover(1500)
-        let cards = await cards()
+        // Drops are pressed where they come to rest, not on their way.
+        var cards = await cards()
+        for _ in 0..<20 {
+            await hover(250)
+            let now = await self.cards()
+            if now.count == cards.count, now.count > 1, zip(now, cards).allSatisfy({ hypot($0.frame.minX - $1.frame.minX, $0.frame.minY - $1.frame.minY) < 1 }) { break }
+            cards = now
+        }
         check(cards.contains { $0.label.hasPrefix("Inbox") }, "resting a file on the Dock brings the app's windows: \(cards.map(\.label))")
         if let card = cards.first(where: { $0.label.hasPrefix("Inbox") }) {
             await drag(by: CGPoint(x: card.frame.midX - cursor.x, y: card.frame.midY - cursor.y), seconds: 0.7)

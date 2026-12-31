@@ -152,11 +152,7 @@ final class EdgeShelf {
         let name = url.lastPathComponent
         Task { @MainActor [weak self] in
             let text = await Task.detached(priority: .utility) { () -> String? in
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.minimumTextHeight = 0.006 // A line in a menu. The usual limit skips most of a screenshot.
-                try? VNImageRequestHandler(url: url).perform([request])
-                return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+                (try? PhotoEdits.load(url)).map(PhotoEdits.words)
             }.value
             Log.note("words read in a picture: \(text?.split(separator: " ").count ?? -1)")
             guard let self, let text else { return }

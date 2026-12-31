@@ -120,8 +120,9 @@ final class MorphPanel: NSPanel {
         for d in new { host.addSubview(d.glass) }
         drops += new
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { new.forEach { $0.jump() } }
-        orderFrontRegardless()
-        if takesKeyboard { makeKey() }
+        // Only once: a window that is ordered again under a held file refuses it for a moment.
+        if !isVisible { orderFrontRegardless() }
+        if takesKeyboard, !isKeyWindow { makeKey() }
         wake()
     }
 
