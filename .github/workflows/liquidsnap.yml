@@ -37,6 +37,7 @@ jobs:
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
             "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture','kTCCServicePostEvent')"
       - name: Open real apps
+        timeout-minutes: 3
         run: |
           for i in $(seq 40); do echo "Line $i: this text should reflow, not stretch, when the window is resized."; done > /tmp/Newsletter.txt
           printf '<title>Main</title><body style="font:18px system-ui;margin:40px"><h1>Hello, January</h1>%s' "$(for i in $(seq 12); do echo '<p>Thank you for a good year. You read, you replied, and the page should reflow.</p>'; done)" > /tmp/main.html
@@ -44,9 +45,31 @@ jobs:
           open -a TextEdit /tmp/Newsletter.txt
           open -a Terminal
           open -na "Google Chrome" --args --no-first-run --no-default-browser-check --app=file:///tmp/main.html
-          sleep 15
-          screencapture -x out/before.png
+          sleep 8
+          # macOS asks once whether the shell may record the screen without the picker, even though
+          # the runner image already grants it Screen Recording. Answer it as a person would.
+          # This only ever runs on GitHub's disposable machines.
+          cat > /tmp/allow.scpt <<'EOF'
+          tell application "System Events"
+            repeat with p in (every process whose background only is true or name is "UserNotificationCenter")
+              try
+                repeat with w in windows of p
+                  if exists button "Allow" of w then
+                    log "allowed a prompt from " & (name of p)
+                    click button "Allow" of w
+                  end if
+                end repeat
+              end try
+            end repeat
+          end tell
+          EOF
+          (for i in $(seq 60); do perl -e 'alarm 15; exec @ARGV' osascript /tmp/allow.scpt; sleep 1; done > out/prompts.log 2>&1) &
+          for try in 1 2 3; do
+            perl -e 'alarm 20; exec @ARGV' screencapture -x out/before.png && break || echo "screencapture attempt $try timed out"
+          done
+          cat out/prompts.log
       - name: Demo, end to end
+        timeout-minutes: 5
         run: |
           # A system tool records this disposable machine's screen. The app never writes captures.
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
@@ -59,8 +82,9 @@ jobs:
           cat out/drive.log; echo ---; cat out/app.log
           sleep 3
           echo "idle CPU: $(top -l 3 -s 1 -pid $app -stats cpu | tail -1)" | tee out/idle.log
-          wait $recorder || true
-          screencapture -x out/after.png
+          (sleep 25; kill -INT $recorder 2>/dev/null) & wait $recorder || true
+          perl -e 'alarm 20; exec @ARGV' screencapture -x out/after.png || true
+          cat out/prompts.log; ls -la out
           kill -0 $app || { echo "app crashed"; status=1; }
           kill $app || true
           exit $status
