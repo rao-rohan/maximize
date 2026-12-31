@@ -28,6 +28,23 @@ enum WindowCapture {
         return try await image(filter, config)
     }
 
+    /// The most common colour in the lower half of a window: its page or background.
+    static func commonColor(in image: CGImage) -> CGColor? {
+        let n = 24
+        var pixels = [UInt32](repeating: 0, count: n * n)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .none
+            context.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n * 2)) // The top half falls outside.
+            return true
+        }
+        guard drawn, let pixel = Dictionary(grouping: pixels, by: { $0 }).max(by: { $0.value.count < $1.value.count })?.key else { return nil }
+        func part(_ shift: UInt32) -> CGFloat { CGFloat((pixel >> shift) & 0xFF) / 255 }
+        return CGColor(srgbRed: part(0), green: part(8), blue: part(16), alpha: part(24))
+    }
+
     /// The corner radius in points, read from the transparent corner of a window's capture.
     /// There is no public API for it, and it differs between windows on macOS 26.
     static func cornerRadius(of image: CGImage, width: CGFloat) -> CGFloat? {

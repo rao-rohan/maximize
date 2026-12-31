@@ -21,7 +21,7 @@ final class Coordinator {
         }
     }
 
-    private struct Shots { var windows: [WindowKey: CGImage]; var background: CGImage; var region: CGRect }
+    private struct Shots { var windows: [WindowKey: CGImage]; var fills: [WindowKey: CGColor]; var background: CGImage; var region: CGRect }
 
     private final class Drag {
         enum Mode { case undecided, moving, resizing }
@@ -218,7 +218,9 @@ final class Coordinator {
                 .map { Drag($0, stages: stages, option: option, tuning: tuning) }
         case .leftMouseDragged:
             drag?.option = option
-            updateDrag()
+            // While a bridge shows, every frame already reads the window list. Reading it is the
+            // costliest part of a drag, so don't do it again for the event.
+            if drag?.stage?.isRunning != true { updateDrag() }
         case .leftMouseUp:
             drag?.option = option
             updateDrag()
@@ -263,6 +265,7 @@ final class Coordinator {
             }
         }
         if let candidate, let frame = targets[candidate.target] {
+            if drag.shown == nil { stage.resetFrameReport() }
             if drag.shown?.target == candidate.target { drag.shown?.frame = frame } else { drag.shown = (candidate.target, frame, 0) }
             if drag.preparing?.target != candidate.target { prepare(drag, target: candidate.target, list: list, stage: stage) }
         }
@@ -289,6 +292,7 @@ final class Coordinator {
         guard let drag else { return }
         self.drag = nil
         defer { refreshSoon() }
+        if drag.shown != nil, let stage = drag.stage { log("bridge \(stage.frameReport)") }
         guard drag.mode != .undecided else { return }
         if let own = box(with: drag.window.key) {
             perform { [self] in
@@ -352,7 +356,7 @@ final class Coordinator {
         if let shots, keys.allSatisfy({ shots.windows[$0] != nil && from[$0] != nil }) {
             let actors = keys.compactMap { key -> Actor? in
                 guard let image = shots.windows[key], let start = from[key], let end = goal[key] else { return nil }
-                return Actor(key: key, image: image, imageSize: start.size, from: start, to: reduceMotion ? start : end,
+                return Actor(key: key, image: image, fill: shots.fills[key], imageSize: start.size, from: start, to: reduceMotion ? start : end,
                              radius: (Double(radius(key)), Double(radius(key))), tuning: tuning)
             }
             await stage.begin(background: shots.background, region: shots.region, actors: actors)
@@ -388,7 +392,7 @@ final class Coordinator {
                 }
                 await stage.settle()
             }
-            log("frames \(stage.ticks), late \(stage.lateTicks)")
+            log("snap \(stage.frameReport)")
             await stage.finish(duration: reduceMotion ? 0.25 : tuning.crossfade)
         }
     }
@@ -415,10 +419,15 @@ final class Coordinator {
         let clock = ContinuousClock(), started = clock.now
         do {
             let content = try await WindowCapture.shareableContent()
-            var images: [WindowKey: CGImage] = [:]
-            try await withThrowingTaskGroup(of: (WindowKey, CGImage).self) { group in
-                for key in keys { group.addTask { (key, try await WindowCapture.window(key, in: content)) } }
-                for try await (key, image) in group { images[key] = image }
+            var images: [WindowKey: CGImage] = [:], fills: [WindowKey: CGColor] = [:]
+            try await withThrowingTaskGroup(of: (WindowKey, CGImage, CGColor?).self) { group in
+                for key in keys { 
+                    group.addTask { // Reading pixels here keeps it off the main thread.
+                        let image = try await WindowCapture.window(key, in: content)
+                        return (key, image, WindowCapture.commonColor(in: image))
+                    }
+                }
+                for try await (key, image, fill) in group { images[key] = image; fills[key] = fill }
             }
             for w in ListedWindow.current() {
                 if let image = images[w.key] { radii[w.key] = WindowCapture.cornerRadius(of: image, width: w.frame.width) }
@@ -426,7 +435,7 @@ final class Coordinator {
             log("corner radii \(keys.compactMap { radii[$0].map { String(format: "%.1f", $0) } })")
             let background = try await WindowCapture.background(region, without: Set(keys), display: stage.displayID, in: content)
             log("captured \(keys.count) windows in \(clock.now - started)")
-            return Shots(windows: images, background: background, region: region)
+            return Shots(windows: images, fills: fills, background: background, region: region)
         } catch {
             log("capture failed: \(error)")
             return nil
@@ -656,7 +665,7 @@ final class Coordinator {
         motion.springResponse = 0.5; motion.springDamping = 0.95
         let actors = box.group.keys.enumerated().compactMap { i, key -> Actor? in
             guard let image = shots.windows[key], let from = box.actual[key], let pill = pills[key] else { return nil }
-            return Actor(key: key, image: image, imageSize: from.size, from: from, to: pill,
+            return Actor(key: key, image: image, fill: shots.fills[key], imageSize: from.size, from: from, to: pill,
                          radius: (Double(radius(key)), Double(pill.width)), tuning: motion, fills: true, delay: Double(i) * 0.04)
         }
         collapse = Collapse(icons: icons)
@@ -684,7 +693,7 @@ final class Coordinator {
         motion.springResponse = 0.5; motion.springDamping = 0.85
         let actors = box.group.keys.enumerated().compactMap { i, key -> Actor? in
             guard let image = box.saved[key], let to = box.actual[key], let pill = pills[key] else { return nil }
-            return Actor(key: key, image: image, imageSize: to.size, from: pill, to: to,
+            return Actor(key: key, image: image, fill: nil, imageSize: to.size, from: pill, to: to,
                          radius: (Double(pill.width), Double(radius(key))), tuning: motion, fills: true, delay: Double(i) * 0.04)
         }
         collapse = Collapse(icons: icons)

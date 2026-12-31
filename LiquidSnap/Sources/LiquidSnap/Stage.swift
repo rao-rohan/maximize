@@ -19,7 +19,7 @@ final class Actor {
     var fills: Bool
     var delay: Double
 
-    init(key: WindowKey, image: CGImage, imageSize: CGSize, from: CGRect, to: CGRect,
+    init(key: WindowKey, image: CGImage, fill: CGColor?, imageSize: CGSize, from: CGRect, to: CGRect,
          radius: (Double, Double), tuning: Tuning, fills: Bool = false, delay: Double = 0) {
         self.key = key; self.fills = fills; self.delay = delay
         originalSize = imageSize
@@ -28,7 +28,7 @@ final class Actor {
         host.masksToBounds = true
         host.cornerCurve = .continuous
         // Fills the part a growing window adds until its new content is captured.
-        host.backgroundColor = Self.commonColor(in: image)
+        host.backgroundColor = fill
         pinned.contents = image
         resized.opacity = 0
         shadow.shadowOpacity = 0.35
@@ -37,26 +37,9 @@ final class Actor {
         [pinned, resized].forEach(host.addSublayer)
     }
 
-    /// The most common colour in the lower half of a window: its page or background.
-    private static func commonColor(in image: CGImage) -> CGColor? {
-        let n = 24
-        var pixels = [UInt32](repeating: 0, count: n * n)
-        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(data: buffer.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
-                                          space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            context.interpolationQuality = .none
-            context.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n * 2)) // The top half falls outside.
-            return true
-        }
-        guard drawn, let pixel = Dictionary(grouping: pixels, by: { $0 }).max(by: { $0.value.count < $1.value.count })?.key else { return nil }
-        func part(_ shift: UInt32) -> CGFloat { CGFloat((pixel >> shift) & 0xFF) / 255 }
-        return CGColor(srgbRed: part(0), green: part(8), blue: part(16), alpha: part(24))
-    }
-
     var isSettled: Bool { delay <= 0 && spring.isSettled && reveal == nil }
 
-    func showResized(_ image: CGImage, size: CGSize, over duration: Double = 0.08) {
+    func showResized(_ image: CGImage, size: CGSize, over duration: Double = 0.12) {
         resized.contents = image; resizedSize = size; reveal = 0; revealTime = max(0.001, duration)
     }
 
@@ -65,7 +48,8 @@ final class Actor {
         if !spring.isSettled { spring.advance(by: dt) }
         radius.advance(by: dt)
         if let elapsed = reveal {
-            resized.opacity = Float(min(1, (elapsed + dt) / revealTime))
+            let t = min(1, (elapsed + dt) / revealTime)
+            resized.opacity = Float(t * t * (3 - 2 * t))
             reveal = elapsed + dt < revealTime ? elapsed + dt : nil
         }
     }
@@ -117,7 +101,10 @@ final class Stage: NSObject {
     private var warmup = 0
     private var generation = 0
     private var waiter: CheckedContinuation<Void, Never>?
-    private(set) var ticks = 0, lateTicks = 0
+    private(set) var ticks = 0, lateTicks = 0, slowestTick = 0.0
+    var isRunning: Bool { link != nil }
+    var frameReport: String { String(format: "frames %d, late %d, slowest %.0f ms", ticks, lateTicks, slowestTick * 1000) }
+    func resetFrameReport() { ticks = 0; lateTicks = 0; slowestTick = 0 }
     var tuning: Tuning
 
     /// Builds the rim for this instant, and says whether another frame is needed.
@@ -163,6 +150,9 @@ final class Stage: NSObject {
         panel.orderFrontRegardless()
         last = nil
         let link = view.displayLink(target: self, selector: #selector(tick(_:)))
+        // Without this, a 120 Hz display may be driven at 60.
+        let rate = Float(max(60, panel.screen?.maximumFramesPerSecond ?? 60))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, rate), maximum: rate, preferred: rate)
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -172,7 +162,7 @@ final class Stage: NSObject {
         endTransition()
         generation += 1
         let mine = generation
-        ticks = 0; lateTicks = 0
+        resetFrameReport()
         withoutActions {
             plate.contents = background
             plate.frame = local(region)
@@ -227,6 +217,7 @@ final class Stage: NSObject {
         last = link.timestamp
         if dt > link.duration * 1.5 { lateTicks += 1 }
         ticks += 1
+        slowestTick = max(slowestTick, dt)
         let state = Self.signposter.beginInterval("Frame")
         defer { Self.signposter.endInterval("Frame", state) }
 
