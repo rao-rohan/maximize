@@ -235,7 +235,8 @@ final class EdgeShelf {
         clearOld()
         let area = space.flip(screen.visibleFrame), whole = space.flip(screen.frame)
         let shown = Shelf.sections(items(), kept: kept, now: Date())
-        let needed = shown.reduce(CGFloat(0)) { $0 + 36 + CGFloat(($1.items.count + 1) / 2) * 118 } + 62 + (frames?.frames.isEmpty == false && preferences.framesAtEdge ? 72 : 0)
+        var needed: CGFloat = preferences.framesAtEdge && frames?.frames.isEmpty == false ? 134 : 62
+        for section in shown { needed += 36 + CGFloat((section.items.count + 1) / 2) * 118 }
         let size = CGSize(width: 312, height: max(220, min(needed, 720, area.height - 40)))
         let y = max(area.minY + 12, min(p.y - size.height / 2, area.maxY - size.height - 12))
         let r = CGRect(x: isLeft ? whole.minX + 10 : whole.maxX - 10 - size.width, y: y, width: size.width, height: size.height)
