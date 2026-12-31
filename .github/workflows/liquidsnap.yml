@@ -37,7 +37,7 @@ jobs:
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
             "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture','kTCCServicePostEvent')"
       - name: Open real apps
-        timeout-minutes: 3
+        timeout-minutes: 6
         run: |
           for i in $(seq 40); do echo "Line $i: this text should reflow, not stretch, when the window is resized."; done > /tmp/Newsletter.txt
           # Runner images may switch Reduce Motion on; people see the full animation by default.
@@ -51,7 +51,15 @@ jobs:
           limit 60 open -a Terminal > /dev/null 2>&1 &
           limit 60 open /Applications > /dev/null 2>&1 &
           limit 90 swift scripts/prepare-test-display.swift || true
-          sleep 12
+          set +x
+          for app in TextEdit Terminal Finder; do
+            for try in $(seq 40); do
+              n=$(limit 10 osascript -e "tell application \"System Events\" to count windows of process \"$app\"" 2>/dev/null || echo 0)
+              if [ "$n" -gt 0 ]; then echo "$app is ready"; break; fi
+              sleep 2
+            done
+          done
+          sleep 5
           limit 20 screencapture -x out/before.png || true
 
       - name: Demo, end to end

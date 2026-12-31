@@ -106,6 +106,9 @@ final class Stage: NSObject {
     private let scale: CGFloat
     private let panel: NSPanel
     private let view: NSView
+    /// Holds the rest so that they fade as one picture. Fading them separately lets the
+    /// background show through the windows.
+    private let cover = CALayer()
     private let plate = CALayer(), shadows = CALayer(), actorsHost = CALayer()
     private(set) var actors: [Actor] = []
     private var link: CADisplayLink?
@@ -143,13 +146,14 @@ final class Stage: NSObject {
         view.layer = root // Before wantsLayer, which makes this a layer-hosting view.
         view.wantsLayer = true
         panel.contentView = view
-        root.addSublayer(plate)
-        root.addSublayer(shadows)
+        cover.frame = CGRect(origin: .zero, size: screen.frame.size)
+        cover.allowsGroupOpacity = true
+        [plate, shadows, actorsHost].forEach(cover.addSublayer)
+        root.addSublayer(cover)
         if let rimLayer = rim?.layer {
             rimLayer.frame = CGRect(origin: .zero, size: screen.frame.size)
             root.addSublayer(rimLayer)
         }
-        root.addSublayer(actorsHost)
     }
 
     /// Draws until `scene` reports that nothing is moving.
@@ -204,7 +208,7 @@ final class Stage: NSObject {
         withoutActions {
             for a in actors { a.host.removeFromSuperlayer(); a.shadow.removeFromSuperlayer() }
             plate.contents = nil
-            for layer in [plate, shadows, actorsHost] { layer.opacity = 1 }
+            cover.opacity = 1
         }
         actors = []
         fade = nil
@@ -234,7 +238,7 @@ final class Stage: NSObject {
             }
             if let f = fade {
                 let e = f.elapsed + dt
-                for layer in [plate, shadows, actorsHost] { layer.opacity = Float(max(0, 1 - e / f.duration)) }
+                cover.opacity = Float(max(0, 1 - e / f.duration))
                 fade = e < f.duration ? (e, f.duration) : nil
             }
             var (scene, moving) = scene(step, Dictionary(actors.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }))
