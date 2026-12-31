@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// A damped spring solved exactly, so its motion doesn't depend on the frame rate.

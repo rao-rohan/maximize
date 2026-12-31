@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// Joined windows, as columns that each hold a stack. Main + stack is `[[main], [top, bottom]]`.

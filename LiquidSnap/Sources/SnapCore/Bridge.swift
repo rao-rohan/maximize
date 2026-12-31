@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// The liquid between two windows: a bulge on each facing edge. The renderer blends the bulges
