@@ -40,14 +40,16 @@ jobs:
         timeout-minutes: 3
         run: |
           for i in $(seq 40); do echo "Line $i: this text should reflow, not stretch, when the window is resized."; done > /tmp/Newsletter.txt
-          printf '<title>Main</title><body style="font:18px system-ui;margin:40px"><h1>Hello, January</h1>%s' "$(for i in $(seq 12); do echo '<p>Thank you for a good year. You read, you replied, and the page should reflow.</p>'; done)" > /tmp/main.html
+          # Runner images may switch Reduce Motion on; people see the full animation by default.
+          echo "reduceMotion was: $(defaults read com.apple.universalaccess reduceMotion 2>&1)"
+          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceMotion -bool false || true
           defaults write com.apple.dock autohide -bool false
           set -x
           limit() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' "$t" "$@"; }
           # `open` can wait forever for an app that is slow to finish launching.
           limit 60 open -a TextEdit /tmp/Newsletter.txt > /dev/null 2>&1 &
           limit 60 open -a Terminal > /dev/null 2>&1 &
-          limit 60 open -a Safari /tmp/main.html > /dev/null 2>&1 &
+          limit 60 open /Applications > /dev/null 2>&1 &
           limit 90 swift scripts/prepare-test-display.swift || true
           sleep 12
           limit 20 screencapture -x out/before.png || true
@@ -62,7 +64,7 @@ jobs:
           screencapture -v -V 45 -x out/demo.mov & recorder=$!
           sleep 2
           status=0
-          perl -e 'alarm 90; exec @ARGV' "$bin" --drive Safari TextEdit Terminal > out/drive.log 2>&1 || status=$?
+          perl -e 'alarm 90; exec @ARGV' "$bin" --drive Finder TextEdit Terminal > out/drive.log 2>&1 || status=$?
           cat out/drive.log; echo ---; cat out/app.log
           sleep 3
           echo "idle CPU: $(top -l 3 -s 1 -pid $app -stats cpu | tail -1)" | tee out/idle.log

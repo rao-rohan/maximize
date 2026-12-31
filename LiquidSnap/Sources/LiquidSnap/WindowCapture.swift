@@ -26,12 +26,16 @@ enum WindowCapture {
         return try await image(filter, config)
     }
 
-    /// Everything in `rect` (top-left global points, within the display) except some windows.
+    /// Everything in `rect` (top-left global points, within the display) except some windows and
+    /// this app's own overlay, whose rim would otherwise be frozen into the picture.
     static func background(
         _ rect: CGRect, without ids: Set<CGWindowID>, display displayID: CGDirectDisplayID, in content: SCShareableContent
     ) async throws -> CGImage {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { throw CaptureError.displayNotFound }
-        let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { ids.contains($0.windowID) })
+        let me = ProcessInfo.processInfo.processIdentifier
+        let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter {
+            ids.contains($0.windowID) || $0.owningApplication?.processID == me
+        })
         let config = configuration(size: rect.size, scale: CGFloat(filter.pointPixelScale))
         let origin = CGDisplayBounds(displayID).origin
         config.sourceRect = rect.offsetBy(dx: -origin.x, dy: -origin.y)

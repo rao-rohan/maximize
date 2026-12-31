@@ -138,4 +138,15 @@ final class SnapGroupTests: XCTestCase {
         XCTAssertEqual(withoutMain.frames[2], g.frames[2])
         XCTAssertNil(try pair().removing(1))
     }
+
+    func testWindowDroppedOverLowerHalfOfAGroupedWindowStacks() {
+        var engine = SnapEngine(bridgeDistance: 110)
+        // Measured on a Mac: a 349 pt tall window can't be dragged lower than y 691 on a 1080 pt display.
+        let target = CGRect(x: 892, y: 99, width: 576, height: 699)
+        let dragged = CGRect(x: 906, y: 691, width: 541, height: 349)
+        XCTAssertNil(engine.update(dragged: dragged, targets: [1: target]))
+        XCTAssertEqual(engine.update(dragged: dragged, targets: [1: target], stackable: [1])?.edge, .bottom)
+        engine.reset()
+        XCTAssertNil(engine.update(dragged: dragged.offsetBy(dx: 0, dy: -400), targets: [1: target], stackable: [1]))
+    }
 }

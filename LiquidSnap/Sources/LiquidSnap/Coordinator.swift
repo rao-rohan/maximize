@@ -72,6 +72,7 @@ final class Coordinator {
     func start() {
         rebuildStages()
         refreshWallpaper()
+        log("reduce motion \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion), rim \(stages.values.allSatisfy { $0.rim != nil })")
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
             let type = event.type, option = event.modifierFlags.contains(.option)
             MainActor.assumeIsolated { self?.mouse(type, option: option) }
@@ -245,9 +246,9 @@ final class Coordinator {
                 front.append(w.frame)
             }
         }
-        let candidate = drag.engine.update(dragged: now.frame, targets: targets) { [self] key in
+        let candidate = drag.engine.update(dragged: now.frame, targets: targets, edges: { [self] key in
             box(with: key)?.group.openEdges(of: key) ?? [.left, .right, .bottom]
-        }
+        }, stackable: Set(targets.keys.filter { box(with: $0) != nil }))
         // Another window dragged across a group would sit under its rim, so hide the rim.
         for b in boxes where !b.group.contains(now.key) && b.isVisible {
             let joining = candidate.map { b.group.contains($0.target) } ?? false
