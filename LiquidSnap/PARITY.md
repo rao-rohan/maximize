@@ -3,76 +3,92 @@
 Target: the public feature list and guides at morphglass.app (version 1.1.1, read 31 December 2026).
 Behaviour only: no names, artwork, wording or code are taken from it.
 
-Status: `done` passes on a real Mac in CI · `part` works with the listed gap · `todo` not built ·
-`no` left out on purpose, with the reason.
+- **tested**: an automated run used it on a real macOS desktop and checked the result. Most run on
+  macOS 26 (Apple silicon) and macOS 15 (Intel).
+- **built**: the code is there and compiles, but no run has used it, for the reason given or because no test exists yet.
+- **missing**: not there.
+- **left out**: on purpose.
+
+No run can say whether the motion feels right. That needs a person at a Mac.
 
 ## Join windows
 | Feature | Status |
 |---|---|
-| Beside, under; bridge; break by moving on | done |
-| Above another window | todo |
-| Move one, the rest follow live | part: they follow on release |
-| Click one, all come forward | todo |
-| Drag the glass between two | done |
-| Drag the glass around them all | todo |
-| Pull one away: freed, old size back | part: Option-drag, size not restored |
-| Double-click the glass to part them | todo |
-| No room: window goes back to where it was picked up | todo |
-| Collapse into the Dock together | done |
-| Dock icon click pours them back, joined | part: Control-Option-R animates, the icon doesn't |
-| A single minimized window melts too | todo |
-| Layouts: columns, grid, main + stack, bento | todo |
-| Saved frames: save, open, rename, update, delete, missing apps | todo |
-| Frame name on the glass | todo |
-| Limit on the number of windows | todo |
+| Beside, under; bridge; break by moving on | tested |
+| Above another window | built |
+| Move one, the rest follow live | tested |
+| Click one, all come forward | tested |
+| Drag the glass between two, or around them all | tested |
+| Pull one away: freed, old size back | tested |
+| Double-click the glass to part them | tested |
+| No room: the window goes back, and a note says so | built |
+| Limit on the number of windows, by screen size or fixed | built |
+| Melt into the Dock and pour back from its icon, together or alone | tested |
+| Layouts: Columns | tested |
+| Layouts: Grid, Main + stack, Bento | built (the arithmetic has unit tests) |
+| Save a frame, open it from the edge | tested |
+| Open a frame from the menu or settings; rename, update, delete; apps that were quit or are missing | built |
+| Frame name on the glass: when pointing, always, never | built |
 
 ## Find a window
 | Feature | Status |
 |---|---|
-| Rest on a Dock app: its windows come out | todo |
-| Minimized windows, other desktops, full screen | todo |
-| Type to filter, arrows, Return, Command-W, Escape | todo |
-| Click: the window grows into its place | todo |
-| Drop a file into any window | todo |
+| Rest on a Dock app: its windows come out, minimized ones too | tested |
+| Type to filter; click brings a window forward | tested |
+| Arrows, Return, Command-W, Escape | built |
+| Windows on other desktops and in full screen | built (the test Macs have one desktop) |
+| Drop a file into any window, which then goes back into the Dock | tested |
 
 ## Drop into any folder
 | Feature | Status |
 |---|---|
-| Folders open in columns while dragging | todo |
-| Remembers places, type to jump, new folder, Option copies | todo |
-| Undo note | todo |
-| Shortcut on a folder: take files out, keys, Quick Look | todo |
+| Columns while dragging, any depth; undo note | tested |
+| Remembers places; type to jump | tested |
+| Folders in the Dock and the sidebar | tested |
+| New folder; Option copies | built |
+| Shortcut on a folder: keys and going through it | tested |
+| Quick Look; dragging a file out of the columns | built |
 
 ## Quick file edits
 | Feature | Status |
 |---|---|
-| Panel beside the file, six first, search, last used first, undo | todo |
-| Photos: 10 tools | todo |
-| Videos: 11 tools | todo |
-| PDFs: 11 tools | todo |
-| Sound: 6 tools | todo |
-| Any file: rename, duplicate, zip, expand, copy path, share, iWork to PDF | todo |
+| Panel beside the file, search, last used first, undo, crop | tested |
+| Photos, videos, PDFs, sound, any file: the tools' results | tested, except as below |
+| Blurring faces | built (no face to test with) |
+| AVIF | tested on macOS 26. macOS 15 can't write it, and it isn't offered there |
+| Pages, Numbers and Keynote to PDF | built (the apps aren't on the test Macs) |
+| Share menu, signature drawing, cover and timeline editors | built |
 
 ## Menu bar
 | Feature | Status |
 |---|---|
-| Apps under one arrow (macOS 14, 15, 27) | todo |
-| From the side of the screen | todo |
-| Rest on battery, clock, sound, Wi-Fi, now playing | todo |
+| Apps under one arrow, macOS 14 and 15 | tested on 15 |
+| Apps under one arrow, macOS 27 | **missing**: it needs macOS 27's switches folder, which has no public documentation known here and no test Mac |
+| Apps under one arrow, macOS 26 | none there either |
+| From the side of the screen | tested on 15 |
+| Rest on the clock | tested |
+| Rest on battery, sound and AirPods, Wi-Fi, now playing; next meeting | built (the test Macs have none of these) |
 
 ## Screen edge
 | Feature | Status |
 |---|---|
-| Screenshots, recordings, AirDrops, another folder | todo |
-| Peek, groups by day, keep, multi-select, search by words in the picture | todo |
-| Keys, menu, clear out after a time, saved frames row | todo |
+| Screenshots land there; drag out to a window or the desktop | tested |
+| Search by name or by the words in the picture | tested |
+| Saved frames in a row at the top | tested |
+| AirDrops, another folder, Bring In | built (AirDrop needs a second device) |
+| Peek, days, Keep, several at once, keys, menu, clearing out | built (days and clearing out have unit tests) |
 
 ## Everything else
 | Feature | Status |
 |---|---|
-| Double-tap Option, other shortcuts | todo |
-| Six looks (three before macOS 26) | todo |
-| Settings, pause, open at login, welcome guide | todo |
-| Nine languages | todo |
-| Licence keys, purchase | no: this app isn't sold |
-| Update check | no: the brief says no network access |
+| Double-tap Option; recorded keys | tested |
+| Double-tap Control or Command | built |
+| Pause and resume | tested |
+| Six looks, three before macOS 26 | built; pictures of the settings looked at |
+| Settings, nine languages, welcome guide | pictures looked at in English, German and Japanese. Translations not checked by native speakers |
+| Open at login | built (needs an installed, signed copy) |
+| Name of the needed permission on macOS 27 and 27.3 | built from their guide, in English only |
+| New features marked New after an update | left out: there has been no update |
+| Joining windows switched off at first | differs: on here, since it is this app's main purpose |
+| Licence keys, purchase | left out: this app isn't sold |
+| Update check | left out: the brief says no network access |

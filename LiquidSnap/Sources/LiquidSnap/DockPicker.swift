@@ -226,6 +226,8 @@ final class DockPicker {
               let app = await AXQueues.run(pid: dock, { DockIcons.app(at: p, dock: dock) }) else { return false }
         hovered = app
         await open(app)
+        // Nothing to pick from: it opens, as with a click.
+        if panel == nil, hovered == app { _ = try? await NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) }
         return true
     }
 

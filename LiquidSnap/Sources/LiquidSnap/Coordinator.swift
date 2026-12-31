@@ -229,11 +229,24 @@ final class Coordinator {
 
     // MARK: Dragging
 
+    /// The window picked up while something was still moving. Its drag counts from when that ends.
+    private var missed: WindowKey?
+
     private func mouse(_ type: NSEvent.EventType, option: Bool) {
-        guard isEnabled, !busy else { drag = nil; return }
+        guard isEnabled else { drag = nil; missed = nil; return }
+        let point = space.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
+        if busy {
+            drag = nil
+            if type == .leftMouseDown { missed = ListedWindow.current().first { $0.frame.contains(point) }?.key }
+            if type == .leftMouseUp { missed = nil }
+            return
+        }
+        if type == .leftMouseDragged, drag == nil, let key = missed, box(with: key) == nil {
+            drag = ListedWindow.current().first { $0.key == key }.map { Drag($0, stages: stages, option: option, tuning: tuning) }
+        }
+        missed = nil
         switch type {
         case .leftMouseDown:
-            let point = space.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
             drag = ListedWindow.current().first { $0.frame.contains(point) }
                 .map { Drag($0, stages: stages, option: option, tuning: tuning) }
         case .leftMouseDragged:

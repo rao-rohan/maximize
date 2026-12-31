@@ -161,6 +161,7 @@ final class FolderColumns {
     }
     private var base = CGRect.null
 
+    private var leftward = false
     private func add(_ folder: URL, after parent: Int?, from start: CGRect, rows given: [Row]? = nil) {
         guard let panel, let screen = panel.screen ?? NSScreen.main else { return }
         cut(to: (parent ?? -1) + 1)
@@ -169,8 +170,21 @@ final class FolderColumns {
         let foot: CGFloat = given == nil && isDropping && preferences.newFolders ? 34 : 0
         let height = min(area.height - 20, max(70, CGFloat(rows.count) * Self.rowHeight + 46 + foot), 440)
         let level = CGFloat(columns.count), step = Self.width + 8
+        if columns.isEmpty { leftward = false }
+        // Without room on the right the second column opens on the left, as menus do, so that the
+        // first stays under the pointer.
+        if columns.count == 1, origin.maxX + 14 + step + Self.width > area.maxX - 6 {
+            leftward = global(columns[0].drop.goal).minX - step >= area.minX + 6
+        } else if columns.count == 1 { leftward = false }
         var x = origin.maxX + 14 + level * step
-        if x + Self.width > area.maxX - 6 {
+        if leftward, let last = columns.last {
+            x = global(last.drop.goal).minX - step
+            if x < area.minX + 6 {
+                let shift = area.minX + 6 - x
+                for c in columns { c.drop.move(to: c.drop.goal.offsetBy(dx: shift, dy: 0)) }
+                x += shift
+            }
+        } else if x + Self.width > area.maxX - 6 {
             // No room on the right: the earlier columns make way.
             let shift = x + Self.width - (area.maxX - 6)
             for c in columns { c.drop.move(to: c.drop.goal.offsetBy(dx: -shift, dy: 0)) }
