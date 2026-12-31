@@ -54,16 +54,27 @@ enum FileWork {
 
 /// What Finder or the Dock shows at a point, through Accessibility.
 enum FinderItem {
+    /// Finder's or the Dock's own element at a point. The system-wide question fails on macOS 26
+    /// while something is being dragged, so this asks the app whose window is there.
+    private static func element(at p: CGPoint) -> AXUIElement? {
+        func ask(_ pid: pid_t) -> AXUIElement? {
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.5)
+            var found: AXUIElement?
+            let error = AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &found)
+            if error != .success { Log.note("nothing at the pointer: \(error.rawValue)") }
+            return found
+        }
+        if let dock = DockIcons.pid, let item = ask(dock), let role = (try? AXWindow.copy(item, kAXRoleAttribute)) as? String, role == kAXDockItemRole { return item }
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else { return nil }
+        // Where no window is, there is the desktop.
+        if let top = ListedWindow.current().first(where: { $0.frame.contains(p) }), top.pid != finder { return nil }
+        return ask(finder)
+    }
+
     /// Blocks on the app under the pointer, so call it on an AX queue.
     static func url(at p: CGPoint) -> (url: URL, frame: CGRect)? {
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, AXWindow.messagingTimeout)
-        var found: AXUIElement?
-        let error = AXUIElementCopyElementAtPosition(system, Float(p.x), Float(p.y), &found)
-        guard error == .success, var e = found else { Log.note("nothing at the pointer: \(error.rawValue)"); return nil }
-        var pid: pid_t = 0
-        AXUIElementGetPid(e, &pid)
-        guard let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, ["com.apple.finder", "com.apple.dock"].contains(id) else { Log.note("not Finder: \(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "?")"); return nil }
+        guard var e = element(at: p) else { return nil }
         let start = e
         for _ in 0..<4 {
             AXUIElementSetMessagingTimeout(e, AXWindow.messagingTimeout)
@@ -85,8 +96,7 @@ enum FinderItem {
     /// The file at a point, with the rest of the selection if it is part of one.
     static func files(at p: CGPoint) -> (urls: [URL], frame: CGRect)? {
         guard let hit = url(at: p) else { return nil }
-        var found: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &found) == .success, var e = found else { return ([hit.url], hit.frame) }
+        guard var e = element(at: p) else { return ([hit.url], hit.frame) }
         for _ in 0..<8 {
             AXUIElementSetMessagingTimeout(e, AXWindow.messagingTimeout)
             for key in [kAXSelectedChildrenAttribute, kAXSelectedRowsAttribute] {

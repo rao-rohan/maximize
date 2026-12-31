@@ -74,6 +74,8 @@ final class MorphPanel: NSPanel {
     private var last: CFTimeInterval?
     private var settled: [() -> Void] = []
     private(set) var isClosing = false
+    /// An invisible part of the panel that also takes the mouse.
+    private var zone: NSView?
 
     init(screen: NSScreen) {
         super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -123,12 +125,14 @@ final class MorphPanel: NSPanel {
         wake()
     }
 
+    func setZone(_ view: NSView) { host.addSubview(view, positioned: .below, relativeTo: nil); zone = view }
+
     func remove(_ drop: Drop) { drop.glass.removeFromSuperview(); drops.removeAll { $0 === drop } }
 
     /// The panel covers the display, so it may take the mouse only while the pointer is on a drop.
     func pointer(at global: CGPoint, _ space: ScreenSpace) {
         let p = local(CGRect(origin: global, size: .zero), space).origin
-        ignoresMouseEvents = isClosing || !drops.contains { $0.goal.contains(p) || $0.frame.contains(p) }
+        ignoresMouseEvents = isClosing || !(drops.contains { $0.goal.contains(p) || $0.frame.contains(p) } || zone?.frame.contains(p) == true)
     }
 
     /// A drag that began in this panel. Mouse-moved events stop during one, so the panel has to

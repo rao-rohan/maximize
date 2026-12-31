@@ -15,6 +15,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let shelf = EdgeShelf()
     private let folders = FolderColumns()
     private let edits = EditPanel()
+    private let menuBar = MenuBar()
     private let fileDrag = FileDrag()
     private var preferences = Preferences(saved: UserDefaults.standard.data(forKey: "preferences")) {
         didSet {
@@ -24,6 +25,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             shelf.preferences = preferences
             folders.preferences = preferences
             edits.preferences = preferences
+            menuBar.preferences = preferences
         }
     }
 
@@ -61,6 +63,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startMorphs() {
+        if UserDefaults.standard.bool(forKey: "barApps") { preferences.barApps = true }
         // For the end-to-end test: turns a feature on without touching saved settings elsewhere.
         if UserDefaults.standard.bool(forKey: "catchScreenshots") { preferences.catchScreenshots = true }
         if UserDefaults.standard.bool(forKey: "dropIntoWindows") { preferences.dropIntoWindows = true }
@@ -68,6 +71,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         coordinator.preferences = preferences
         folders.preferences = preferences
         edits.preferences = preferences
+        menuBar.preferences = preferences
+        menuBar.onSetEdge = { [weak self] in self?.preferences.barEdge = $0 }
         shelf.workOn = { [weak self] in let p = Pointer.location; self?.edits.open($0, beside: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)) }
         shelf.preferences = preferences
         shelf.frames = coordinator.frames
@@ -77,12 +82,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pointer.onMove = { [weak self] in
             self?.dockPicker.pointerMoved($0)
             self?.coordinator.pointerMoved($0)
-            self?.shelf.pointerMoved($0)
+            if self?.menuBar.claims($0) != true { self?.shelf.pointerMoved($0) }
+            self?.menuBar.pointerMoved($0)
             self?.folders.pointerMoved($0)
             self?.edits.pointerMoved($0)
             Note.pointerMoved($0)
         }
-        pointer.onPress = { [weak self] in self?.fileDrag.press(); self?.dockPicker.pressed($0); self?.shelf.pressed($0); self?.folders.pressed($0); self?.edits.pressed($0) }
+        pointer.onPress = { [weak self] in self?.fileDrag.press(); self?.dockPicker.pressed($0); self?.shelf.pressed($0); self?.folders.pressed($0); self?.edits.pressed($0); self?.menuBar.pressed($0) }
         pointer.onDrag = { [weak self] p in
             guard let self else { return }
             if self.fileDrag.files.isEmpty { _ = self.fileDrag.moved() }
@@ -94,6 +100,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pointer.onDoubleTap = { [weak self] p in
             Task { @MainActor in
                 guard let self else { return }
+                if await self.menuBar.openNow(at: p) { return }
                 if self.shelf.openNow(at: p) { return }
                 if await self.dockPicker.openNow(at: p) { return }
                 guard let hit = await AXQueues.run(pid: -1, { FinderItem.files(at: p) }), let first = hit.urls.first else { return }

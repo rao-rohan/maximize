@@ -93,7 +93,9 @@ jobs:
         timeout-minutes: 7
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
-          LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 -dropIntoWindows 1 > out/app-files.log 2>&1 & app=$!
+          cp "$bin" /tmp/ExtraTest; /tmp/ExtraTest --drive --extra > /dev/null 2>&1 & extra=$!
+          sleep 1
+          LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 -dropIntoWindows 1 -barApps 1 > out/app-files.log 2>&1 & app=$!
           sleep 3
           screencapture -v -V 170 -x out/files.mov & recorder=$!
           sleep 1
@@ -102,7 +104,7 @@ jobs:
           cat out/files.log; echo ---; cat out/app-files.log
           (sleep 70; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }
-          kill $app; sleep 1
+          kill $app $extra; sleep 1
           echo "screenshot location afterwards: $(defaults read com.apple.screencapture location 2>&1)"
           exit $status
       - uses: actions/upload-artifact@v4

@@ -9,8 +9,10 @@ final class FolderColumns {
     struct Row: Equatable { let url: URL; let name: String; let isFolder: Bool; var lit = false; var path: String? }
     private enum Target: Equatable { case row(Int, URL), newFolder(Int) }
 
-    var preferences = Preferences() { didSet { hover.delay = preferences.folderDelay } }
-    private var hover = Dwell<URL>(delay: 0.5)
+    var preferences = Preferences() { didSet { hover.delay = min(preferences.folderDelay, Self.finderDelay * 0.8) } }
+    private var hover = Dwell<URL>(delay: 0.35)
+    /// Finder opens a folder under a held file after this long. The columns have to be first.
+    private static var finderDelay: Double { (CFPreferencesCopyAppValue("com.apple.springing.delay" as CFString, kCFPreferencesAnyApplication) as? Double).map { max(0.25, $0) } ?? 0.5 }
     private var steer = Dwell<Target>(delay: 0.3, grace: 60)
     private var files: [URL] = [] // In hand. Empty when browsing.
     private var under: (url: URL, frame: CGRect)?
@@ -122,6 +124,13 @@ final class FolderColumns {
         origin = CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)
         base = frame
         query = ""; naming = nil
+        if isDropping {
+            // Holds the file over the folder itself, or Finder would open it underneath.
+            let zone = DropZone(frame: panel.local(frame, space))
+            zone.accepts = { [weak self] in self?.operation($0) ?? [] }
+            zone.onDrop = { [weak self] copy in if let self, let first = self.columns.first { self.put(.none, first, copy: copy) } }
+            panel.setZone(zone)
+        }
         add(folder, after: nil, from: origin)
     }
     private var base = CGRect.null
@@ -386,6 +395,18 @@ final class FolderColumns {
         panel.tuck { _ in end }
         self.panel = nil; columns = []; naming = nil; base = .null
     }
+}
+
+/// Takes a drag without showing anything.
+@MainActor
+private final class DropZone: NSView {
+    var accepts: (any NSDraggingInfo) -> NSDragOperation = { _ in [] }
+    var onDrop: (Bool) -> Void = { _ in }
+    override init(frame: NSRect) { super.init(frame: frame); registerForDraggedTypes([.fileURL]) }
+    required init?(coder: NSCoder) { nil }
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { accepts(sender) }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { accepts(sender) }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { onDrop(NSEvent.modifierFlags.contains(.option)); return true }
 }
 
 @MainActor

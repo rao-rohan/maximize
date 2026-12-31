@@ -12,5 +12,11 @@
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Shows your next meeting when you rest on the clock. It is read on this Mac and not kept.</string>
+    <key>NSLocationUsageDescription</key><string>macOS keeps the name of your Wi-Fi network behind Location. Your location is not used or kept.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Asks Music or Spotify for the song, and Pages, Numbers or Keynote for a PDF of a file.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Puts new files next to yours, and moves the files you drop.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Puts new files next to yours, and moves the files you drop.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Moves AirDrops to the edge of the screen, and puts new files next to yours.</string>
 </dict>
 </plist>

@@ -160,16 +160,18 @@ enum EditCheck {
             adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(i), timescale: 30))
         }
         input.markAsFinished()
+        writer.endSession(atSourceTime: CMTime(value: Int64(seconds), timescale: 1))
         await writer.finishWriting()
         guard writer.status == .completed else { print("note  the test video could not be written"); throw writer.error ?? EditError.failed }
         let mix = AVMutableComposition()
         for (source, type) in [(raw, AVMediaType.video), (sound, .audio)] {
             guard let source, let track = try await AVURLAsset(url: source).loadTracks(withMediaType: type).first else { continue }
-            try mix.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)?.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: Int64(seconds), timescale: 1)), of: track, at: .zero)
+            try mix.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)?.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: Int64(seconds), timescale: 1)).intersection(try await track.load(.timeRange)), of: track, at: .zero)
         }
         guard let session = AVAssetExportSession(asset: mix, presetName: AVAssetExportPresetPassthrough) else { throw EditError.failed }
         session.outputURL = url; session.outputFileType = .mov
         await session.export()
+        if session.status != .completed { print("note  the test video could not be put together") }
         try? FileManager.default.removeItem(at: raw)
         if session.status != .completed { throw session.error ?? EditError.failed }
     }

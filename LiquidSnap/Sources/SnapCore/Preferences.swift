@@ -25,12 +25,21 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var skipThumbnail = false
     public var framesAtEdge = true
     public var dropIntoFolders = true
-    public var folderDelay = 0.5
+    public var folderDelay = 0.35
     public var rememberPlaces = true
     public var sameKindFirst = false
     public var newFolders = true
     public var takeFilesOut = true
     public var editFiles = true
+    public var barOnRest = true
+    public var barDelay = 0.4
+    public var barApps = false
+    /// "off", "left" or "right".
+    public var barEdge = "off"
+    public var barIconsOwn = true
+    public var barNames = false
+    /// A time zone's identifier.
+    public var secondZone: String?
     /// 0 keeps everything.
     public var trashAfterDays = 0
 
