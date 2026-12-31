@@ -295,7 +295,7 @@ final class DockPicker {
         let minimizedToo = preferences.dockMinimized
         let here = await AXQueues.run(pid: pid) { AXWindow.windows(pid: pid, appName: name, minimizedToo: minimizedToo, fullScreenToo: true) }
         var result = here.map { w in
-            Choice(title: w.title.isEmpty ? name : w.title, key: w.windowID, place: .here(w), note: w.isMinimized ? "Minimized" : nil)
+            Choice(title: w.title.isEmpty ? name : w.title, key: w.windowID, place: .here(w), note: w.isMinimized ? String(localized: "Minimized") : nil)
         }
         let known = Set(here.compactMap(\.windowID))
         let others = ListedWindow.elsewhere(pid: pid).filter { !known.contains($0.key) && $0.frame.width >= 160 && $0.frame.height >= 100 }
@@ -304,7 +304,7 @@ final class DockPicker {
             let titles = Set(here.map(\.title))
             for w in others where !titles.contains(w.title) {
                 // Apps keep hidden helper windows; the real ones are in the Window menu.
-                if let item = menu[w.title] { result.append(Choice(title: w.title, key: w.key, place: .elsewhere(item), note: "Other desktop")) }
+                if let item = menu[w.title] { result.append(Choice(title: w.title, key: w.key, place: .elsewhere(item), note: String(localized: "Other desktop"))) }
             }
         }
         return result
@@ -383,7 +383,7 @@ final class DockPicker {
     private func showQuery(_ panel: MorphPanel, above frames: [CGRect]?, _ owner: DockApp, _ screen: NSScreen) {
         if let old = searchLabel { panel.remove(old); searchLabel = nil }
         guard !query.isEmpty else { return }
-        let label = NSTextField(labelWithString: visible.isEmpty ? "No window matches “\(query)”" : query)
+        let label = NSTextField(labelWithString: visible.isEmpty ? String(localized: "No window matches “\(query)”") : query)
         label.font = preferences.look.titleFont(14)
         label.sizeToFit()
         let size = CGSize(width: min(420, label.frame.width + 32), height: 34)
@@ -472,7 +472,7 @@ private final class CardView: NSView {
     init(title: String, note: String?, icon: NSImage?, look: Look) {
         label = NSTextField(labelWithString: title)
         noteLabel = NSTextField(labelWithString: note ?? "")
-        closeButton = NSButton(image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close window") ?? NSImage(), target: nil, action: nil)
+        closeButton = NSButton(image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: String(localized: "Close window")) ?? NSImage(), target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
         picture.cornerRadius = 10

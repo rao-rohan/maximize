@@ -30,7 +30,10 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          swift build -c release --product LiquidSnap 2>&1 | tee out/build.log
+          mkdir -p strings
+          swift build -c release --product LiquidSnap -Xswiftc -emit-localized-strings -Xswiftc -emit-localized-strings-path -Xswiftc "$PWD/strings" 2>&1 | tee out/build.log
+      - name: Every string is translated
+        run: python3 scripts/check-strings.py strings | tee out/strings.log; exit ${PIPESTATUS[0]}
       - name: Permissions the runner already has
         continue-on-error: true
         run: |
@@ -112,6 +115,10 @@ jobs:
         timeout-minutes: 3
         run: |
           perl -e 'alarm 60; exec @ARGV' "$(swift build -c release --show-bin-path)/LiquidSnap" --drive-settings out/settings
+          # The same pages from an app bundle, where the languages are.
+          app=/tmp/LiquidSnap.app; mkdir -p $app/Contents/MacOS $app/Contents/Resources
+          cp "$(swift build -c release --show-bin-path)/LiquidSnap" $app/Contents/MacOS/; cp Support/Info.plist $app/Contents/; cp -R Support/Languages/*.lproj $app/Contents/Resources/
+          for l in de ja; do perl -e 'alarm 60; exec @ARGV' $app/Contents/MacOS/LiquidSnap -AppleLanguages "($l)" --drive-settings out/settings-$l; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

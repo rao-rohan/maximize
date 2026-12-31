@@ -269,6 +269,13 @@ final class MenuBar: NSObject, NSMenuDelegate {
         }
     }
 
+    /// Puts every app away again, also the ones moved up into the bar.
+    func putAllAway() {
+        for item in [divider, arrow] { if let item { NSStatusBar.system.removeStatusItem(item) } }
+        divider = nil; arrow = nil
+        arrange()
+    }
+
     private func hide(_ on: Bool) { divider?.length = on ? Self.hiding : 1 }
 
     @objc private func arrowPressed() {

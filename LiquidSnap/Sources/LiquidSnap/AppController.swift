@@ -4,7 +4,7 @@ import SnapCore
 import SwiftUI
 
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private let coordinator = Coordinator()
     private var statusItem: NSStatusItem?
     private var tuningWindow: NSWindow?
@@ -111,6 +111,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shelf.frames = coordinator.frames
         shelf.openFrame = { [weak self] in self?.coordinator.open($0) }
         shelf.start()
+        coordinator.onNameDisplay = { [weak self] in self?.preferences.frameName = $0 }
         coordinator.dockApp = { [weak self] in self?.dockPicker.hovered }
         pointer.onMove = { [weak self] in
             guard self?.isPaused == false else { return }
@@ -160,19 +161,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.keyEquivalentModifierMask = [.control, .option]
             menu.addItem(item)
         }
-        if !AXIsProcessTrusted() { add("Allow Accessibility (needed to move windows)…", #selector(requestAccessibility)) }
-        if !CGPreflightScreenCaptureAccess() { add("Allow Screen Recording (needed for animation)…", #selector(requestScreenRecording)) }
+        if !AXIsProcessTrusted() { add(String(localized: "Allow Accessibility (needed to move windows)…"), #selector(requestAccessibility)) }
+        if !CGPreflightScreenCaptureAccess() { add(String(localized: "Allow Screen Recording (needed for animation)…"), #selector(requestScreenRecording)) }
         if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-        add(isPaused ? "Resume LiquidSnap" : "Pause LiquidSnap", #selector(togglePause))
+        add(isPaused ? String(localized: "Resume LiquidSnap") : String(localized: "Pause LiquidSnap"), #selector(togglePause))
         menu.addItem(.separator())
-        add("Undo", #selector(undo), "z")
-        add("Collapse Group into Dock", #selector(collapseGroup), "m")
-        add("Restore Group", #selector(restoreGroup), "r")
+        add(String(localized: "Undo"), #selector(undo), "z")
+        add(String(localized: "Collapse Group into Dock"), #selector(collapseGroup), "m")
+        add(String(localized: "Restore Group"), #selector(restoreGroup), "r")
         menu.addItem(.separator())
         let saved = NSMenu()
         for frame in coordinator.frames.frames { saved.addItem(ActionItem(frame.name) { [weak self] in self?.coordinator.open(frame) }) }
         if !coordinator.frames.frames.isEmpty {
-            let item = NSMenuItem(title: "Frames", action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: String(localized: "Frames"), action: nil, keyEquivalent: "")
             item.submenu = saved
             menu.addItem(item)
         }
@@ -189,13 +190,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.state = preferences.look.usable == look ? .on : .off
             looks.addItem(item)
         }
-        let lookItem = NSMenuItem(title: "Look", action: nil, keyEquivalent: "")
+        let lookItem = NSMenuItem(title: String(localized: "Look"), action: nil, keyEquivalent: "")
         lookItem.submenu = looks
         menu.addItem(lookItem)
         menu.addItem(.separator())
         menu.addItem(ActionItem(String(localized: "Settings…")) { [weak self] in self?.showSettings() })
-        add("Tuning…", #selector(showTuning))
-        add("Quit LiquidSnap", #selector(quit))
+        add(String(localized: "Tuning…"), #selector(showTuning))
+        add(String(localized: "Quit LiquidSnap"), #selector(quit))
     }
 
     @objc private func togglePause() { isPaused.toggle() }
@@ -217,8 +218,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.title = title
         window.styleMask = style
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
         return window
+    }
+
+    /// In the Dock while one of its windows is open, so it can be found behind others.
+    private func front() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closed = notification.object as? NSWindow else { return }
+        if closed === settingsWindow { settingsWindow = nil }
+        if closed === welcomeWindow { welcomeWindow = nil }
+        if settingsWindow == nil, welcomeWindow == nil { NSApp.setActivationPolicy(.accessory) }
+    }
+
+    /// Opening the app again, from Applications say, shows its settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if welcomeWindow == nil { showSettings() }
+        return false
     }
 
     func showSettings() {
@@ -226,12 +247,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.store = coordinator.frames
         model.openFrame = { [weak self] in self?.coordinator.open($0) }
         model.bringIn = { [weak self] in self?.shelf.bringIn() ?? 0 }
+        model.putAllAway = { [weak self] in
+            guard let self else { return }
+            if self.preferences.barApps { self.menuBar.putAllAway() } else { self.preferences.barApps = true }
+        }
         model.retakeIcons = { [weak self] in Task { await self?.menuBar.photograph() } }
         model.showGuide = { [weak self] in self?.showWelcome() }
         model.refresh()
         let window = settingsWindow ?? window(SettingsView(model: model), "LiquidSnap", [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView])
         settingsWindow = window
-        NSApp.activate(ignoringOtherApps: true)
+        front()
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -240,7 +265,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         welcomeWindow?.close()
         let new = window(WelcomeView(model: model) { [weak self] in self?.welcomeWindow?.close() }, String(localized: "Welcome to LiquidSnap"), [.titled, .closable])
         welcomeWindow = new
-        NSApp.activate(ignoringOtherApps: true)
+        front()
         new.makeKeyAndOrderFront(nil)
     }
 

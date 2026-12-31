@@ -779,6 +779,9 @@ final class Coordinator {
         }
     }
 
+    /// Someone chose in the menu when the name shows.
+    var onNameDisplay: (NameDisplay) -> Void = { _ in }
+
     private func closePill() { pill.close(); pill.isPersistent = false; pillBox = nil; pillDwell.reset(); pillTimer?.cancel() }
 
     private func updatePersistentPill() {
@@ -867,6 +870,12 @@ final class Coordinator {
         let item = NSMenuItem(title: String(localized: "Layout"), action: nil, keyEquivalent: "")
         item.submenu = layoutMenu
         menu.addItem(item)
+        if frames[box.frameID] != nil {
+            menu.addItem(ActionItem(String(localized: "Always Show the Name"), on: preferences.frameName == .always) { [weak self] in
+                guard let self else { return }
+                self.onNameDisplay(self.preferences.frameName == .always ? .hover : .always)
+            })
+        }
         menu.addItem(ActionItem(String(localized: "Part Windows")) { [weak self] in self?.part(box) })
         return menu
     }

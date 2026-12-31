@@ -16,7 +16,8 @@ swift test
 swift build -c release --product LiquidSnap
 app=build/LiquidSnap.app
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp -R Support/Languages/*.lproj "$app/Contents/Resources/"
 cp "$(swift build -c release --show-bin-path)/LiquidSnap" "$app/Contents/MacOS/"
 cp Support/Info.plist "$app/Contents/"
 codesign --force --options runtime --entitlements Support/LiquidSnap.entitlements --sign "$identity" "$app"

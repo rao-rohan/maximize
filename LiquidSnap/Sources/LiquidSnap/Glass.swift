@@ -12,12 +12,12 @@ extension Look {
     var usable: Look { Look.available.contains(self) ? self : .frosted }
     var name: String {
         switch self {
-        case .liquid: "Liquid"
-        case .clear: "Clear"
-        case .frosted: "Frosted"
-        case .smoke: "Smoke"
-        case .paper: "Paper"
-        case .solid: "Solid"
+        case .liquid: String(localized: "Liquid")
+        case .clear: String(localized: "Clear")
+        case .frosted: String(localized: "Frosted")
+        case .smoke: String(localized: "Smoke")
+        case .paper: String(localized: "Paper")
+        case .solid: String(localized: "Solid")
         }
     }
     func titleFont(_ size: CGFloat, _ weight: NSFont.Weight = .medium) -> NSFont {

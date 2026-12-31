@@ -484,7 +484,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await pause(2500)
         guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier, let dock = DockIcons.pid,
               let inbox = await AXQueues.run(pid: finder, { AXWindow.windows(pid: finder, appName: "Finder").first { $0.title == "Inbox" } }),
-              let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Finder", dock: dock) }) else { check(false, "test setup: the Inbox window"); return }
+              dock != 0 else { check(false, "test setup: the Inbox window"); return }
         await place(inbox, CGRect(x: 700, y: 200, width: 640, height: 400))
         await AXQueues.run(pid: finder) { inbox.setMinimized(true) }
         await pause(1800)
@@ -499,6 +499,8 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             }
             return walk(w.element, 0)
         }
+        // Measured now: a minimized window adds an icon, and the Dock's others move over.
+        guard let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Finder", dock: dock) }) else { check(false, "test setup: Finder in the Dock"); return }
         guard let source else { check(false, "test setup: the note in the Demo window"); return }
         await move(to: CGPoint(x: source.midX, y: source.midY), seconds: 0.4)
         await press()
@@ -621,7 +623,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await move(to: CGPoint(x: 0, y: h / 2), seconds: 0.5)
             await pause(1200)
             if has(demo) { try? FileManager.default.moveItem(at: demo.appendingPathComponent(first.label), to: folder.appendingPathComponent(first.label)); await pause(1500) }
-            await drop(at: CGPoint(x: 1560, y: 860))
+            await drop(at: CGPoint(x: 1560, y: 930))
             check(has(home.appendingPathComponent("Desktop")), "and onto the desktop")
         }
         await move(to: CGPoint(x: 900, y: h / 2), seconds: 0.4)

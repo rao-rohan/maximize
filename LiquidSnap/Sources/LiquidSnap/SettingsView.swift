@@ -19,6 +19,7 @@ final class SettingsModel {
     @ObservationIgnored var openFrame: (SavedFrame) -> Void = { _ in }
     @ObservationIgnored var bringIn: () -> Int = { 0 }
     @ObservationIgnored var retakeIcons: () -> Void = {}
+    @ObservationIgnored var putAllAway: () -> Void = {}
     @ObservationIgnored var showGuide: () -> Void = {}
 
     init(_ preferences: Preferences) { self.preferences = preferences }
@@ -147,7 +148,7 @@ struct SettingsView: View {
                             LookTile(look: look).frame(height: 84)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(model.preferences.look.usable == look ? Color.accentColor : .clear, lineWidth: 3) }
-                            Text(look.title).font(.callout)
+                            Text(verbatim: look.name).font(.callout)
                         }
                     }
                     .buttonStyle(.plain)
@@ -194,6 +195,12 @@ struct SettingsView: View {
                 Text("Off").tag("off")
                 ForEach(["left", "right"].filter { $0 != DockIcons.edge.rawValue }, id: \.self) { Text($0 == "left" ? "Left" : "Right").tag($0) }
             }
+            LabeledContent("All at once") {
+                HStack {
+                    Button("Put Away") { model.putAllAway() }
+                    Button("Bring Back") { model.preferences.barApps = false }.disabled(!model.preferences.barApps)
+                }
+            }.disabled(!MenuBar.canPutAway)
             Picker("Icons", selection: $model.preferences.barIconsOwn) {
                 Text("The app’s own").tag(true)
                 Text("As in the menu bar").tag(false)
@@ -229,6 +236,12 @@ struct SettingsView: View {
                     Button("Choose…") { chooseFolder() }
                 }
             }
+            LabeledContent("Where they are") {
+                Button("Show in Finder") {
+                    try? FileManager.default.createDirectory(at: EdgeShelf.folder, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(EdgeShelf.folder)
+                }
+            }
             Button("Bring In Screenshots from the Desktop") {
                 let n = model.bringIn()
                 Note.show(n == 0 ? String(localized: "There were none on the desktop") : String(localized: "Brought in \(n)"), look: model.preferences.look, seconds: 3)
@@ -262,6 +275,9 @@ struct SettingsView: View {
                 Text("Automatic").tag(0)
                 ForEach([2, 3, 4, 6, 8], id: \.self) { Text(verbatim: "\($0)").tag($0) }
             }.disabled(!model.preferences.joinWindows)
+            LabeledContent("Layouts") {
+                Text(verbatim: [String(localized: "Columns"), String(localized: "Grid"), String(localized: "Main + stack"), String(localized: "Bento")].joined(separator: ", "))
+            }
             Toggle("Melt into the Dock", isOn: $model.preferences.melt)
             Picker("Show a frame’s name", selection: $model.preferences.frameName) {
                 Text("When I point at the glass").tag(NameDisplay.hover)
@@ -329,19 +345,6 @@ struct SettingsView: View {
             ForEach(switches.filter { search.isEmpty || TextMatch.matches(search, $0.name + " " + $0.place) }, id: \.name) { item in
                 Toggle(isOn: item.value) { Text(verbatim: item.name); Text(verbatim: item.place) }
             }
-        }
-    }
-}
-
-extension Look {
-    var title: LocalizedStringKey {
-        switch self {
-        case .liquid: "Liquid"
-        case .clear: "Clear"
-        case .frosted: "Frosted"
-        case .smoke: "Smoke"
-        case .paper: "Paper"
-        case .solid: "Solid"
         }
     }
 }
