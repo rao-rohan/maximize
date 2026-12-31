@@ -31,6 +31,9 @@ class Drop {
         spring.retarget(r); alpha.target = showing ? 1 : 0; self.delay = delay
     }
 
+    /// For new content of another size.
+    func resize(to r: CGRect) { body.setFrameSize(r.size); spring.retarget(r) }
+
     func jump() {
         spring = RectSpring(from: goal, to: goal, response: 0.38, damping: 0.78)
         delay = 0

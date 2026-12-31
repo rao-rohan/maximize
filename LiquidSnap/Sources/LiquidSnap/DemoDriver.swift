@@ -15,6 +15,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
+            if CommandLine.arguments.contains("--drive-edits") { exit(await EditCheck.run() == 0 ? 0 : 1) }
             if CommandLine.arguments.contains("--drive-files") { await files() } else { await run() }
             print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
             fflush(stdout)
@@ -134,14 +135,22 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         func now() -> [CGRect] { [main, second, third].map { frame($0) ?? .null } }
         let before = now()
         await grab(second)
-        await drag(by: CGPoint(x: 60, y: 110), seconds: 1.2)
+        // macOS holds a dragged window back near other edges, so its own movement is the measure.
+        var trail: [String] = []
+        for _ in 0..<6 {
+            await drag(by: CGPoint(x: 10, y: 18), seconds: 0.2)
+            trail.append("\(Int(cursor.y - before[1].minY - 9))→\(Int((frame(second)?.minY ?? 0) - before[1].minY))")
+        }
+        await pause(150)
         let during = now()
-        check(abs(during[0].minX - before[0].minX - 60) <= 25 && abs(during[0].minY - before[0].minY - 110) <= 30,
-              "the others follow while one is dragged: \(before[0].origin) to \(during[0].origin)")
+        let by = CGPoint(x: during[1].minX - before[1].minX, y: during[1].minY - before[1].minY)
+        say("pointer → window, down: \(trail), usable height ends at \(ScreenSpace(primaryHeight: NSScreen.screens[0].frame.height).flip(NSScreen.screens[0].visibleFrame).maxY)")
+        check(by.x > 30 && by.y > 20 && abs(during[0].minX - before[0].minX - by.x) <= 3 && abs(during[0].minY - before[0].minY - by.y) <= 3,
+              "the others follow while one is dragged by \(by): \(before[0].origin) to \(during[0].origin)")
         await release()
         await pause(1500)
         let moved = now()
-        check(zip(before, moved).allSatisfy { abs($1.minX - $0.minX - 60) <= 2 && abs($1.minY - $0.minY - 110) <= 2 && $0.size == $1.size },
+        check(zip(before, moved).allSatisfy { abs($1.minX - $0.minX - by.x) <= 2 && abs($1.minY - $0.minY - by.y) <= 2 && $0.size == $1.size },
               "the whole group moved by the same amount: \(moved)")
 
         await move(to: CGPoint(x: moved[1].maxX + 5, y: moved[1].midY), seconds: 0.4)
@@ -285,7 +294,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     private func files() async {
         _ = started
+        letGoOfModifiers()
         await folders()
+        await edits()
         await shelf()
     }
 
@@ -379,6 +390,79 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await AXQueues.run(pid: finder) { w.close() }
     }
 
+    /// A synthetic shortcut can leave its modifiers held for everything after it.
+    private func letGoOfModifiers() {
+        let e = CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: false)
+        e?.type = .flagsChanged; e?.flags = []
+        e?.post(tap: .cghidEventTap)
+    }
+
+    /// Edits a photo right where it sits, on the desktop.
+    private func edits() async {
+        let fm = FileManager.default, desktop = home.appendingPathComponent("Desktop")
+        let photo = desktop.appendingPathComponent("Harbour.jpg")
+        guard let image = try? PhotoEdits.draw(CGSize(width: 1600, height: 1000), opaque: true, { c in
+            for i in 0..<40 { c.setFillColor(CGColor(srgbRed: CGFloat(i) / 40, green: 0.5, blue: 0.9, alpha: 1)); c.fill(CGRect(x: i * 40, y: 0, width: 40, height: 1000)) }
+        }), let data = try? PhotoEdits.data(image, .jpeg, quality: 1), (try? data.write(to: photo)) != nil else { check(false, "test setup: a photo"); return }
+        await pause(3000)
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else { return }
+        // The desktop belongs to Finder too.
+        let spot = await AXQueues.run(pid: finder) { () -> CGRect? in
+            func walk(_ e: AXUIElement, _ depth: Int) -> CGRect? {
+                let name = (try? AXWindow.copy(e, "AXFilename")) as? String ?? (try? AXWindow.copy(e, kAXTitleAttribute)) as? String
+                if name?.hasPrefix("Harbour") == true, let f = try? AXWindow.frame(of: e) { return f }
+                guard depth < 8 else { return nil }
+                for c in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] { if let f = walk(c, depth + 1) { return f } }
+                return nil
+            }
+            return walk(AXUIElementCreateApplication(finder), 0)
+        }
+        guard let spot else { check(false, "test setup: the photo shows on the desktop"); return }
+        await move(to: CGPoint(x: spot.midX, y: spot.midY), seconds: 0.5)
+        await pause(300)
+        let hit = await AXQueues.run(pid: finder) { FinderItem.files(at: CGPoint(x: spot.midX, y: spot.midY)) }
+        check(hit?.urls == [photo.standardizedFileURL], "the file under the pointer is known: \(String(describing: hit))")
+        await doubleTap()
+        await pause(1500)
+        var rows = await buttons().map(\.label)
+        check(rows.contains("Make Smaller") && rows.contains("More"), "double-tapping Option on a photo shows what can be done: \(rows)")
+        await type("dup")
+        await pause(600)
+        rows = await buttons().map(\.label)
+        check(rows == ["Duplicate"], "typing finds a tool: \(rows)")
+        await key(36)
+        await pause(1500)
+        check(fm.fileExists(atPath: desktop.appendingPathComponent("Harbour copy.jpg").path), "Return does it, into a new file")
+        if let undo = await buttonNamed("Undo") {
+            await click(undo)
+            await pause(1000)
+            check(!fm.fileExists(atPath: desktop.appendingPathComponent("Harbour copy.jpg").path), "Undo takes it away")
+        } else { check(false, "the note offers Undo") }
+
+        // Crop to a square in the panel.
+        await move(to: CGPoint(x: spot.midX, y: spot.midY), seconds: 0.4)
+        await doubleTap()
+        await pause(1000)
+        check(await buttons().min { $0.frame.minY < $1.frame.minY }?.label == "Duplicate", "the last tool used is first")
+        await type("crop")
+        await pause(300)
+        await key(36)
+        await pause(1500)
+        if let square = await buttonNamed("Square") {
+            await click(square)
+            await pause(800)
+            if let done = await buttonNamed("Done") { await click(done) }
+            await pause(2000)
+            let made = desktop.appendingPathComponent("Harbour cropped.jpg")
+            let size = (try? PhotoEdits.load(made)).map { [$0.width, $0.height] }
+            check(size == [1000, 1000], "cropped to a square: \(size ?? [])")
+        } else { check(false, "Crop opens with its shapes: \(await buttons().map(\.label))") }
+        await pause(500)
+        for name in ["Harbour.jpg", "Harbour cropped.jpg"] { try? fm.removeItem(at: desktop.appendingPathComponent(name)) }
+        await key(53)
+        await pause(6500)
+    }
+
     private func doubleTap() async {
         for _ in 0..<2 {
             for down in [true, false] {
@@ -419,7 +503,8 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await pause(500)
         check(await !shelfItems().isEmpty, "Escape clears the search")
         await type("finder")
-        await pause(700)
+        // Reading a picture can take a while on a slow Mac.
+        for _ in 0..<20 { await pause(700); if await !shelfItems().isEmpty { break } }
         check(await !shelfItems().isEmpty, "it is found by a word in the picture")
         await key(53)
         await pause(400)
@@ -491,7 +576,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     private var cursor = CGPoint(x: 400, y: 400)
 
     private func post(_ type: CGEventType) {
-        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: cursor, mouseButton: .left)?.post(tap: .cghidEventTap)
+        let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: cursor, mouseButton: .left)
+        e?.flags = [] // Otherwise the last shortcut's modifiers stay held, and Finder copies.
+        e?.post(tap: .cghidEventTap)
     }
     private func press() async { post(.leftMouseDown); await pause(60) }
     private func release() async { post(.leftMouseUp); await pause(30) }

@@ -28,6 +28,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var sameKindFirst = false
     public var newFolders = true
     public var takeFilesOut = true
+    public var editFiles = true
     /// 0 keeps everything.
     public var trashAfterDays = 0
 

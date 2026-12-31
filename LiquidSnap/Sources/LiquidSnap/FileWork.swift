@@ -81,6 +81,32 @@ enum FinderItem {
         return (place, frame)
     }
 
+    /// The file at a point, with the rest of the selection if it is part of one.
+    static func files(at p: CGPoint) -> (urls: [URL], frame: CGRect)? {
+        guard let hit = url(at: p) else { return nil }
+        var found: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &found) == .success, var e = found else { return ([hit.url], hit.frame) }
+        for _ in 0..<8 {
+            AXUIElementSetMessagingTimeout(e, AXWindow.messagingTimeout)
+            for key in [kAXSelectedChildrenAttribute, kAXSelectedRowsAttribute] {
+                let chosen = (try? AXWindow.copy(e, key)) as? [AXUIElement] ?? []
+                let urls = chosen.prefix(200).compactMap { address($0) }
+                if urls.contains(hit.url) { return (urls, hit.frame) }
+            }
+            guard let up = try? AXWindow.copy(e, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
+            e = up as! AXUIElement
+        }
+        return ([hit.url], hit.frame)
+    }
+
+    /// An item's address, which can be a few levels inside it.
+    private static func address(_ e: AXUIElement, depth: Int = 0) -> URL? {
+        if let hit = link(e) { return hit.url }
+        guard depth < 3 else { return nil }
+        for c in children(e) { if let u = address(c, depth: depth + 1) { return u } }
+        return nil
+    }
+
     private static func children(_ e: AXUIElement) -> [AXUIElement] { (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] }
     private static func link(_ e: AXUIElement) -> (url: URL, frame: CGRect)? {
         // Finder gives a file by ID; the path is needed to compare and show it.

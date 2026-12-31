@@ -15,7 +15,7 @@ final class FolderColumns {
     private var dragCount = NSPasteboard(name: .drag).changeCount
     private var files: [URL] = [] // In hand. Empty when browsing.
     private var under: (url: URL, frame: CGRect)?
-    private var asking = false
+    private var asking = false, askedAt = CGPoint.zero
     private var timer: Task<Void, Never>?
 
     private var panel: MorphPanel?
@@ -76,7 +76,7 @@ final class FolderColumns {
 
     private func ask(_ p: CGPoint) {
         guard !asking, !columns.contains(where: { global($0.drop.goal).contains(p) }) else { rest(); return }
-        asking = true
+        asking = true; askedAt = p
         Task { @MainActor in
             let hit = await AXQueues.run(pid: -1) { () -> (url: URL, frame: CGRect)? in
                 FinderItem.url(at: p).flatMap { FinderItem.isFolder($0.url) ? $0 : nil }
@@ -85,6 +85,9 @@ final class FolderColumns {
             guard isDropping else { return }
             under = hit.flatMap { h in files.contains(h.url) ? nil : h }
             rest()
+            // The pointer went on while that was being answered, and may have stopped since.
+            let now = Pointer.location
+            if now != askedAt { ask(now) }
         }
     }
 
@@ -210,8 +213,8 @@ final class FolderColumns {
     private func operation(_ info: any NSDraggingInfo) -> NSDragOperation {
         let mask = info.draggingSourceOperationMask
         if NSEvent.modifierFlags.contains(.option), mask.contains(.copy) { return .copy }
-        if mask.contains(.move) { return .move }
-        return mask.contains(.copy) ? .copy : mask.contains(.generic) ? .generic : []
+        // Some apps only offer a copy. The file is still moved, unless Option is held.
+        return mask.contains(.move) ? .move : mask.contains(.generic) ? .generic : mask.contains(.copy) ? .copy : []
     }
 
     private func over(_ spot: ColumnView.Spot, _ column: Column) {
@@ -490,7 +493,7 @@ final class ColumnView: NSView, NSDraggingSource {
     }
     override func draggingExited(_ sender: (any NSDraggingInfo)?) { hot = .none }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        let where_ = spot(sender), copy = accepts(sender) == .copy
+        let where_ = spot(sender), copy = NSEvent.modifierFlags.contains(.option)
         sender.animatesToDestination = false
         onDrop(where_, copy)
         return true

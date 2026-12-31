@@ -1064,10 +1064,5 @@ final class Coordinator {
 
     private func wait(until time: ContinuousClock.Instant) async { try? await Task.sleep(until: time, clock: .continuous) }
 
-    private static let logs = ProcessInfo.processInfo.environment["LIQUIDSNAP_LOG"] != nil
-    /// Timings and state only. Never window titles or content.
-    private func log(_ message: @autoclosure () -> String) {
-        guard Self.logs else { return }
-        print("[LiquidSnap] \(message())"); fflush(stdout)
-    }
+    private func log(_ message: @autoclosure () -> String) { Log.note(message()) }
 }

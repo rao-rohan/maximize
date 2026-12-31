@@ -14,6 +14,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let dockPicker = DockPicker()
     private let shelf = EdgeShelf()
     private let folders = FolderColumns()
+    private let edits = EditPanel()
     private var preferences = Preferences(saved: UserDefaults.standard.data(forKey: "preferences")) {
         didSet {
             UserDefaults.standard.set(preferences.encoded(), forKey: "preferences")
@@ -21,6 +22,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             coordinator.preferences = preferences
             shelf.preferences = preferences
             folders.preferences = preferences
+            edits.preferences = preferences
         }
     }
 
@@ -63,6 +65,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dockPicker.preferences = preferences
         coordinator.preferences = preferences
         folders.preferences = preferences
+        edits.preferences = preferences
+        shelf.workOn = { [weak self] in let p = Pointer.location; self?.edits.open($0, beside: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)) }
         shelf.preferences = preferences
         shelf.frames = coordinator.frames
         shelf.openFrame = { [weak self] in self?.coordinator.open($0) }
@@ -73,9 +77,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.coordinator.pointerMoved($0)
             self?.shelf.pointerMoved($0)
             self?.folders.pointerMoved($0)
+            self?.edits.pointerMoved($0)
             Note.pointerMoved($0)
         }
-        pointer.onPress = { [weak self] in self?.dockPicker.pressed($0); self?.shelf.pressed($0); self?.folders.pressed($0) }
+        pointer.onPress = { [weak self] in self?.dockPicker.pressed($0); self?.shelf.pressed($0); self?.folders.pressed($0); self?.edits.pressed($0) }
         pointer.onDrag = { [weak self] in self?.folders.dragged($0) }
         pointer.onRelease = { [weak self] in self?.folders.released() }
         pointer.onDoubleTap = { [weak self] p in
@@ -83,8 +88,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 if self.shelf.openNow(at: p) { return }
                 if await self.dockPicker.openNow(at: p) { return }
-                guard let hit = await AXQueues.run(pid: -1, { FinderItem.url(at: p) }) else { return }
-                if FinderItem.isFolder(hit.url) { if self.preferences.takeFilesOut { self.folders.browse(hit.url, at: p, over: hit.frame) } }
+                guard let hit = await AXQueues.run(pid: -1, { FinderItem.files(at: p) }), let first = hit.urls.first else { return }
+                if FinderItem.isFolder(first), hit.urls.count == 1 { if self.preferences.takeFilesOut { self.folders.browse(first, at: p, over: hit.frame) } }
+                else if self.preferences.editFiles { self.edits.open(hit.urls, beside: hit.frame) }
             }
         }
         pointer.start()
