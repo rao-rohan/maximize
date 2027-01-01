@@ -6,6 +6,8 @@ extension DemoDriver {
     func menuBar() async {
         _ = started
         letGoOfModifiers()
+        // The drip may just be showing where the apps went.
+        for _ in 0..<50 { if await buttons().isEmpty { break }; await pause(200) }
         let screen = NSScreen.screens[0].frame
         await move(to: CGPoint(x: screen.width - 60, y: 200), seconds: 0.3)
         await move(to: CGPoint(x: screen.width - 60, y: 12), seconds: 0.4)
@@ -79,6 +81,9 @@ extension DemoDriver {
         letGoOfModifiers()
         await pause(2000)
         check(await isAway(other), "dragged down with Command, it is put away again")
+        await away()
+        await restOnArrow()
+        check(await buttonNamed("ExtraTest") != nil, "and is under the arrow: \(await buttons().map(\.label))")
         await away()
     }
 

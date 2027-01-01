@@ -260,7 +260,7 @@ final class DockPicker {
         visit = nil // Clicking there means staying there.
         // A click on the Dock or elsewhere is meant for what is there.
         if panel != nil, !visible.contains(where: { global($0.goal).contains(p) }) { close() }
-        if isNearDock(p) { dwell.reset(); timer?.cancel(); hovered = nil }
+        if panel == nil, isNearDock(p) { dwell.reset(); timer?.cancel(); hovered = nil }
     }
 
     /// The shortcut on a Dock icon. Returns false if the pointer isn't on one.
@@ -354,6 +354,8 @@ final class DockPicker {
         panel.add(cards)
         if holding { cover(app, in: panel) }
         dropBead()
+        dwell.open(app.url)
+        rest() // The pointer may have left by now.
         if !holding { panel.pointer(at: Pointer.location, space) } // The file must reach what is below.
         cards.first?.view.isSelected = true
 

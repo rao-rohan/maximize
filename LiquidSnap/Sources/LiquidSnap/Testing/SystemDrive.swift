@@ -10,6 +10,8 @@ extension DemoDriver {
     func system() async {
         _ = started
         letGoOfModifiers()
+        // macOS asks about a new app that pictures the screen, on top of everything else.
+        if let allow = await systemButton(["Allow"], seconds: 4) { await click(allow); await pause(1000) }
         await login()
         await soundOutput()
         await song()
@@ -37,8 +39,7 @@ extension DemoDriver {
 
     private func login() async {
         check(SMAppService.mainApp.status != .enabled, "not opened at login at first")
-        let switched = "Open LiquidSnap at login"
-        guard let toggle = await control([switched]) else { check(false, "settings have the switch for opening at login"); return }
+        guard let toggle = await settingsSwitch("Open LiquidSnap at login") else { check(false, "settings have the switch for opening at login"); return }
         await click(toggle)
         await pause(1500)
         check(SMAppService.mainApp.status == .enabled, "switched on in settings, macOS opens it at login")
@@ -85,7 +86,15 @@ extension DemoDriver {
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         open.arguments = ["-g", "-a", "Music", "/tmp/Tide.m4a"]
         try? open.run()
-        await pause(9000)
+        await pause(8000)
+        // Music's welcome, the first time it is opened.
+        if let music = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music").first,
+           let begin = await Self.button(["Start Listening", "Continue"], in: music.processIdentifier) {
+            await click(begin)
+            await pause(3000)
+            try? Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: ["-g", "-a", "Music", "/tmp/Tide.m4a"])
+            await pause(3000)
+        }
         // Resting there makes macOS ask whether LiquidSnap may talk to Music.
         guard await rest(on: .nowPlaying) != nil else { check(false, "the playing icon is in the menu bar"); return }
         if let allow = await systemButton(["Allow", "OK"]) { await click(allow); await pause(1500) } else { say("      macOS didn't ask about Music") }
@@ -146,10 +155,32 @@ extension DemoDriver {
         return await Self.button(names, in: pid)
     }
 
+    /// The switch on the same row as a line of text.
+    private func settingsSwitch(_ text: String) async -> CGRect? {
+        guard let pid = liquidSnap else { return nil }
+        return await AXQueues.run(pid: pid) {
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 1)
+            var row: CGRect?, switches: [CGRect] = []
+            func walk(_ e: AXUIElement, _ depth: Int) {
+                guard depth < 30 else { return }
+                let role = (try? AXWindow.copy(e, kAXRoleAttribute)) as? String
+                let said = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].compactMap { (try? AXWindow.copy(e, $0)) as? String }
+                if let frame = try? AXWindow.frame(of: e) {
+                    if role == kAXCheckBoxRole { switches.append(frame) }
+                    if said.contains(text) { row = frame }
+                }
+                for child in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] { walk(child, depth + 1) }
+            }
+            for w in (try? AXWindow.copy(app, kAXWindowsAttribute)) as? [AXUIElement] ?? [] { walk(w, 0) }
+            return row.flatMap { row in switches.first { abs($0.midY - row.midY) < 12 } }
+        }
+    }
+
     /// The same in whatever window macOS asks its questions.
-    private func systemButton(_ names: [String]) async -> CGRect? {
+    private func systemButton(_ names: [String], seconds: Int = 10) async -> CGRect? {
         let mine: Set<pid_t> = [liquidSnap ?? 0, ProcessInfo.processInfo.processIdentifier]
-        for _ in 0..<20 {
+        for _ in 0..<seconds * 2 {
             let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
             var seen = mine
             for info in list where (info[kCGWindowLayer as String] as? Int ?? 0) >= 0 {
@@ -173,7 +204,7 @@ extension DemoDriver {
                     guard said.contains(where: names.contains) else { return nil }
                     return try? AXWindow.frame(of: e)
                 }
-                guard depth < 14 else { return nil }
+                guard depth < 30 else { return nil }
                 for child in (try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] { if let f = walk(child, depth + 1) { return f } }
                 return nil
             }

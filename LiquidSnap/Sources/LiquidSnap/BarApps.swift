@@ -314,6 +314,11 @@ final class BarApps: NSObject {
     /// An icon was dragged down out of the bar.
     func takeDown(_ owner: String) {
         kept.remove(owner)
-        Task { await hide(await everything().filter { $0.owner == owner }) }
+        Task { @MainActor in
+            await hide(await everything().filter { $0.owner == owner })
+            // macOS itself turns an icon off that is dragged out of the bar. It belongs under the
+            // arrow all the same, and back in the bar when LiquidSnap quits.
+            if isWanted, await folder.isOff(owner) { putAway.insert(owner) }
+        }
     }
 }

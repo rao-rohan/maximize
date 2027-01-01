@@ -18,7 +18,7 @@ jobs:
         os: [xcode-27, macos-26, macos-26-intel, macos-15-intel]
     name: e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       LIQUIDSNAP_DRIVE: 1
     defaults:
@@ -160,6 +160,8 @@ jobs:
           cat out/bar.log; echo ---; cat out/app-bar.log
           (sleep 50; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill $extra
+          # macOS 15 remembers that its icon was moved.
+          sleep 1; defaults delete ExtraTest 2>/dev/null || true
           exit $status
       - name: The installed app and the system around it
         if: always() && steps.icons.outcome == 'success'

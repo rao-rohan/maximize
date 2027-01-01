@@ -227,6 +227,7 @@ final class EdgeShelf {
     func openNow(at p: CGPoint) -> Bool {
         guard isOn, let screen = edgeScreen(p) else { return false }
         open(on: screen, at: p)
+        dwell.open(1)
         return true
     }
 

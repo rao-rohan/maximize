@@ -49,6 +49,9 @@ final class SwitchFolder: @unchecked Sendable {
     func turn(_ owners: Set<String>, on: Bool) async -> Turned {
         await withCheckedContinuation { done in queue.async { done.resume(returning: Self.turn(owners, on: on)) } }
     }
+    func isOff(_ owner: String) async -> Bool {
+        await withCheckedContinuation { done in queue.async { done.resume(returning: Self.read()?.isOn(owner) == false) } }
+    }
     /// For quitting, when there is no later.
     func turnNow(_ owners: Set<String>, on: Bool) -> Turned { queue.sync { Self.turn(owners, on: on) } }
 

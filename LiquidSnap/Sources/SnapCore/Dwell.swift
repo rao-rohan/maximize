@@ -42,5 +42,8 @@ public struct Dwell<ID: Equatable & Sendable>: Sendable {
         return nil
     }
 
+    /// It was opened some other way, by the shortcut say, or anew. It closes as if it had been rested on.
+    public mutating func open(_ id: ID) { opened = id; candidate = nil; leftAt = nil }
+
     public mutating func reset() { opened = nil; candidate = nil; leftAt = nil }
 }

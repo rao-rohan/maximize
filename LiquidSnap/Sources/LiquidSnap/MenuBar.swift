@@ -71,7 +71,10 @@ final class MenuBar: NSObject {
 
     private let info = SystemInfo()
     private var dwell = Dwell<Spot>(delay: 0.4)
+    /// What the pointer is on.
     private var spot: (what: Spot, frame: CGRect)?
+    /// What the drip is about. The pointer can have gone on into the drip itself.
+    private var shown: (what: Spot, frame: CGRect)?
     private var asking = false, askedAt = CGPoint.zero
     private var timer: Task<Void, Never>?
     private var panel: MorphPanel?
@@ -115,8 +118,8 @@ final class MenuBar: NSObject {
     func pressed(_ p: CGPoint) {
         if panel != nil, !region.contains(p) { close() }
         // A click opens the icon's own menu; the line would be in its way.
-        if panel != nil, base.contains(p), case .icon? = spot?.what { close() }
-        dwell.reset(); timer?.cancel()
+        if panel != nil, base.contains(p), case .icon? = shown?.what { close() }
+        if panel == nil { dwell.reset(); timer?.cancel() }
         held = NSEvent.modifierFlags.contains(.command) && preferences.barApps && isRunning ? Task { await apps.draggable(at: p) } : nil
     }
 
@@ -161,7 +164,7 @@ final class MenuBar: NSObject {
 
     // MARK: The drip
 
-    private func refresh() { if let spot, panel != nil { Task { await open(spot.what, spot.frame) } } }
+    private func refresh() { if let shown { Task { await open(shown.what, shown.frame) } } }
 
     private func open(_ what: Spot, _ frame: CGRect) async {
         generation += 1
@@ -172,7 +175,7 @@ final class MenuBar: NSObject {
         case .arrow, .side: lines = await info.summary() + folderLine
         }
         let apps = what == .arrow || what == .side ? await self.apps.hidden() : []
-        guard mine == generation, spot?.what == what || isPinned, !(lines.isEmpty && apps.isEmpty && what != .arrow) else { return }
+        guard mine == generation, spot?.what == what || shown?.what == what || isPinned, !(lines.isEmpty && apps.isEmpty && what != .arrow) else { return }
         show(what, frame, lines, apps)
     }
 
@@ -190,12 +193,12 @@ final class MenuBar: NSObject {
         close(); query = keep
         guard let screen = NSScreen.screens.first(where: { space.flip($0.frame).insetBy(dx: -1, dy: -1).contains(CGPoint(x: frame.midX, y: frame.midY)) }) else { return }
         area = space.flip(screen.visibleFrame); base = frame
-        let shown = query.isEmpty ? apps : apps.filter { TextMatch.matches(query, $0.name) }
+        let matching = query.isEmpty ? apps : apps.filter { TextMatch.matches(query, $0.name) }
         let panel = MorphPanel(screen: screen)
         panel.takesKeyboard = isPinned
         panel.onKey = { [weak self] in self?.key($0) ?? false }
         self.panel = panel
-        let content = DripView(lines: lines, apps: shown.map { app in
+        let content = DripView(lines: lines, apps: matching.map { app in
             DripView.App(name: app.name, icon: app.icon, press: { [weak self] in self?.press(app) }, menu: { [weak self] in self?.menu(for: app) },
                          dropped: { [weak self] p in self?.dropped(app, at: p) })
         }, title: query, empty: what != .arrow ? nil : query.isEmpty ? String(localized: "No apps are put away") : String(localized: "Nothing matches"),
@@ -213,6 +216,9 @@ final class MenuBar: NSObject {
         panel.add([drop])
         region = r.insetBy(dx: -12, dy: -12).union(frame)
         panel.pointer(at: Pointer.location, space)
+        shown = (what, frame)
+        dwell.open(what)
+        rest() // The pointer may have left by now.
     }
 
     func close() {
@@ -220,7 +226,7 @@ final class MenuBar: NSObject {
         guard let panel else { return }
         let end = panel.local(CGRect(x: base.midX - 6, y: base.midY - 3, width: 12, height: 6), space)
         panel.tuck { _ in end }
-        self.panel = nil; region = .null
+        self.panel = nil; region = .null; shown = nil
         dwell.reset()
     }
 
@@ -267,8 +273,7 @@ final class MenuBar: NSObject {
             await open(.arrow, f)
             try? await Task.sleep(for: .seconds(4))
             isPresenting = false
-            pointerMoved(Pointer.location)
-            rest()
+            if !isPinned, !region.contains(Pointer.location) { close() }
         }
     }
 

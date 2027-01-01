@@ -27,6 +27,15 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(d.update(on: 2, at: 0.31), .open(2))
     }
 
+    func testWhatTheShortcutOpenedClosesOnLeaving() {
+        var d = Dwell<Int>(delay: 0.25, grace: 0.25)
+        d.open(1)
+        XCTAssertNil(d.update(on: 1, at: 0)) // Still on it: nothing to open again.
+        XCTAssertNil(d.update(on: nil, at: 1))
+        XCTAssertEqual(d.deadline, 1.25)
+        XCTAssertEqual(d.update(on: nil, at: 1.25), .close)
+    }
+
     func testGridStaysOnScreenAndNeverOverlaps() {
         let area = CGRect(x: 0, y: 25, width: 1440, height: 800)
         for side in [DropGrid.Side.bottom, .left, .right] {

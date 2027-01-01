@@ -32,7 +32,7 @@ near another and a glass-like rim bridges the gap; let go, and they are joined.
 **While holding a file**: rest on a folder and steer through its columns, or on an app in the Dock
 to drop into any of its windows (off at first).
 
-Catching screenshots and putting menu bar apps under one arrow (macOS 14 and 15) are off at first.
+Catching screenshots and putting menu bar apps under one arrow are off at first.
 
 ## Setup
 
@@ -52,6 +52,7 @@ Building with Xcode 26 or later is needed for the Liquid Glass looks.
 | Files & Folders | New files next to yours, screenshots, AirDrops | Not in those folders |
 | Calendars | Next meeting on the clock | Only the date |
 | Location | Name of the Wi-Fi network | Only its strength |
+| Menu bar switches (macOS 26 and later) | Menu bar apps under one arrow. Asked for in an open panel, already in the right folder | The icons stay in the bar; their menus still open from the arrow |
 | Automation | The song in Music or Spotify; Pages, Numbers, Keynote to PDF | Not offered |
 
 Only the first is needed. The app has no network code. Window captures stay in memory. It does keep
@@ -72,6 +73,7 @@ springs, saved frames, preferences, and the rules for the Dock, folders, edits, 
   layouts and frames (`+Groups`), and melting (`+Dock`). `Stage` and `RimRenderer` (Metal) draw it
 - `MorphPanel`, `Glass`: springing drops of glass, used by everything below
 - `DockPicker`, `FolderColumns`, `EditPanel`, `EdgeShelf`, `MenuBar`: one file per place
+- `BarApps`, `SwitchFolder`: menu bar apps under the arrow, and macOS's switches for their icons
 - `PhotoEdits`, `MediaEdits`, `PDFEdits`, `FileWork`, `Scripts`: work on files
 - `WindowCapture`, `AXWindow`, `WindowList`, `WindowEvents`: system adapters
 - `PrivateWindowID`: the only private symbol, looked up at run time, with a fallback
@@ -101,7 +103,10 @@ Those Macs have one display at 1x and 60 Hz, so Retina, 120 Hz and several displ
 - Corner radius has no public API, so it is measured from each window's capture. The tuning slider
   shifts every measured radius.
 - macOS 15 and later has its own tiling on Option-drag and at screen edges, which can overlap.
-- Menu bar apps can't be put away on macOS 26 or 27.
+- On macOS 26 and later the arrow turns macOS's own *Allow in the Menu Bar* switches off and on. Apple
+  doesn't document the file they are in, so an update can break this; the icons then stay in the bar.
+  If LiquidSnap is killed rather than quit, they come back the next time it runs, or in System
+  Settings > Menu Bar.
 - Double-tapping Control is also macOS's shortcut for Dictation. Choosing it here means switching
   that off in System Settings > Keyboard.
 - Melting needs the Dock at the bottom and showing.
