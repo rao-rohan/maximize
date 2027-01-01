@@ -108,7 +108,8 @@ Those Macs have one display at 1x and 60 Hz, so Retina, 120 Hz and several displ
   If LiquidSnap is killed rather than quit, they come back the next time it runs, or in System
   Settings > Menu Bar.
 - On macOS 15 (tested on an Intel Mac) the system never returns a picture of a minimized window, so
-  the Dock previews show the app's icon for those. macOS 26 and 27 return them.
+  the Dock previews show how it last looked there, or the app's icon if it was never shown before.
+  macOS 26 and 27 return them.
 - Double-tapping Control is also macOS's shortcut for Dictation. Choosing it here means switching
   that off in System Settings > Keyboard.
 - Melting needs the Dock at the bottom and showing.

@@ -329,7 +329,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     /// Every button LiquidSnap shows, as another app sees them, through Accessibility.
     func buttons() async -> [(label: String, frame: CGRect)] { await elements(kAXButtonRole) }
 
-    func elements(_ role: String) async -> [(label: String, frame: CGRect)] {
+    func elements(_ role: String, identifier: String? = nil) async -> [(label: String, frame: CGRect)] {
         let me = ProcessInfo.processInfo.processIdentifier
         let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         guard let pid = list.first(where: { $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowOwnerPID as String] as? Int32 != me })?[kCGWindowOwnerPID as String] as? Int32 else { return [] }
@@ -340,6 +340,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             func walk(_ e: AXUIElement, _ depth: Int) {
                 guard depth < 12 else { return }
                 if (try? AXWindow.copy(e, kAXRoleAttribute)) as? String == role,
+                   identifier == nil || (try? AXWindow.copy(e, kAXIdentifierAttribute)) as? String == identifier,
                    let label = [kAXDescriptionAttribute, kAXValueAttribute].lazy.compactMap({ (try? AXWindow.copy(e, $0)) as? String }).first(where: { !$0.isEmpty }), let f = try? AXWindow.frame(of: e) {
                     found.append((label, f))
                     return
@@ -825,6 +826,20 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await ask()
         check(await !cards().isEmpty, "recorded keys show the app's windows")
         await leave()
+        // A minimized window still shows how it looked, also where macOS gives no picture of one.
+        if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier,
+           let window = await AXQueues.run(pid: finder, { AXWindow.windows(pid: finder, appName: "Finder", minimizedToo: true) }).first {
+            await AXQueues.run(pid: finder) { window.setMinimized(false) }
+            await pause(1500)
+            await ask()
+            await leave()
+            await AXQueues.run(pid: finder) { window.setMinimized(true) }
+            await pause(1500)
+            await ask()
+            let pictured = await elements(kAXButtonRole, identifier: "picture").map(\.label)
+            check(pictured.contains { $0.hasPrefix(window.title) && $0.contains("Minimized") }, "a minimized window shows how it last looked: \(window.title) in \(pictured)")
+            await leave()
+        } else { check(false, "test setup: a Finder window") }
         if await choose("Try Each One…") {
             await pause(1200)
             let first = await elements(kAXStaticTextRole).map(\.label).joined()

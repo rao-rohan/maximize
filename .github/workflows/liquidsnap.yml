@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         # GitHub names its macOS 27 machines after their Xcode.
-        os: [xcode-27, macos-26, macos-26-intel, macos-15-intel]
+        os: [xcode-27, macos-26, macos-26-intel, macos-15, macos-15-intel]
     name: e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -174,10 +174,10 @@ jobs:
           sleep 1
           LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 > out/app-more.log 2>&1 & app=$!
           sleep 4
-          screencapture -v -V 175 -x out/more.mov & recorder=$!
+          screencapture -v -V 190 -x out/more.mov & recorder=$!
           sleep 1
           status=0
-          perl -e 'alarm 210; exec @ARGV' "$bin" --drive-more > out/more.log 2>&1 || status=$?
+          perl -e 'alarm 225; exec @ARGV' "$bin" --drive-more > out/more.log 2>&1 || status=$?
           cat out/more.log; echo ---; cat out/app-more.log
           (sleep 60; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }

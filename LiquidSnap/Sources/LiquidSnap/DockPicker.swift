@@ -360,14 +360,24 @@ final class DockPicker {
         cards.first?.view.isSelected = true
 
         guard CGPreflightScreenCaptureAccess(), let content = try? await WindowCapture.shareableContent() else { return }
+        let existing = Set(content.windows.map(\.windowID))
+        lastPictures = lastPictures.filter { existing.contains($0.key) }
         for card in cards {
             guard let key = card.choice.key else { continue }
+            if card.choice.note != nil, let old = lastPictures[key] { card.view.show(old) }
             Task { @MainActor in
-                do { card.view.show(try await WindowCapture.thumbnail(key, fitting: Self.cardSize, scale: screen.backingScaleFactor, in: content)) }
-                catch { Log.note("no picture of a window\(card.choice.note == nil ? "" : " that isn't here"): \((error as NSError).domain) \((error as NSError).code)") }
+                do {
+                    let image = try await WindowCapture.thumbnail(key, fitting: Self.cardSize, scale: screen.backingScaleFactor, in: content)
+                    lastPictures[key] = image
+                    card.view.show(image)
+                } catch { Log.note("no picture of a window\(card.choice.note == nil ? "" : " that isn't here")\(lastPictures[key] == nil ? "" : ", showing the last one"): \((error as NSError).domain) \((error as NSError).code)") }
             }
         }
     }
+
+    /// How windows looked when last seen here, in memory only. macOS 15 gives no picture of a
+    /// minimized window.
+    private var lastPictures: [CGWindowID: CGImage] = [:]
 
     private func choices(pid: pid_t, name: String) async -> [Choice] {
         let minimizedToo = preferences.dockMinimized
@@ -605,6 +615,7 @@ private final class CardView: NSView {
 
     func show(_ image: CGImage) {
         picture.contents = image
+        setAccessibilityIdentifier("picture") // For the automated runs; VoiceOver doesn't read it.
         // The icon stays as a badge, so apps remain easy to tell apart.
         iconView.frame = CGRect(x: 12, y: noteLabel.stringValue.isEmpty ? 28 : 40, width: 24, height: 24)
         needsLayout = true
