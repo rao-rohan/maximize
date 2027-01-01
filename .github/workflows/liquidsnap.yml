@@ -163,35 +163,6 @@ jobs:
           # macOS 15 remembers that its icon was moved.
           sleep 1; defaults delete ExtraTest 2>/dev/null || true
           exit $status
-      - name: The installed app and the system around it
-        if: always() && steps.icons.outcome == 'success'
-        timeout-minutes: 6
-        run: |
-          # As people have it: an app in Applications, with permissions of its own. This disposable
-          # machine has no certificate, and nobody to click through System Settings.
-          app=/Applications/LiquidSnap.app
-          mkdir -p $app/Contents/MacOS $app/Contents/Resources
-          cp "$(swift build -c release --show-bin-path)/LiquidSnap" $app/Contents/MacOS/
-          cp Support/Info.plist $app/Contents/; cp -R Support/Languages/*.lproj $app/Contents/Resources/
-          codesign --force --sign - --options runtime --entitlements Support/LiquidSnap.entitlements $app
-          for service in Accessibility ScreenCapture; do
-            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version) values ('kTCCService$service', 'dev.liquidsnap.app', 0, 2, 3, 1)"
-          done
-          defaults -currentHost write com.apple.controlcenter Sound -int 18
-          defaults -currentHost write com.apple.controlcenter NowPlaying -int 18
-          killall ControlCenter || true
-          say -o /tmp/tide.aiff "The tide goes out, and the tide comes in, and the boats go up and down, and the harbour lights come on again, one by one, and nobody minds the rain."
-          afconvert -f m4af -d aac /tmp/tide.aiff /tmp/Tide.m4a
-          screencapture -v -V 130 -x out/system.mov & recorder=$!
-          perl -e 'alarm 20; exec @ARGV' open $app --args -skipWelcome 1 -showSettings 1
-          sleep 5
-          status=0
-          perl -e 'alarm 160; exec @ARGV' $app/Contents/MacOS/LiquidSnap --drive-system > out/system.log 2>&1 || status=$?
-          cat out/system.log; echo ---; cp ~/Library/Logs/LiquidSnap.log out/app-system.log || true
-          (sleep 60; kill -INT $recorder 2>/dev/null) & wait $recorder || true
-          pkill -f $app/Contents/MacOS/LiquidSnap || { echo "app crashed"; status=1; }
-          killall Music 2>/dev/null || true
-          exit $status
       - name: The rest of joining windows
         if: always() && steps.icons.outcome == 'success'
         timeout-minutes: 5
@@ -299,6 +270,36 @@ jobs:
         with:
           name: e2e-${{ matrix.os }}
           path: LiquidSnap/out
+      - name: The installed app and the system around it
+        if: always() && steps.icons.outcome == 'success'
+        timeout-minutes: 6
+        # Last of all: macOS 15 asks every program for the screen again after this.
+        run: |
+          # As people have it: an app in Applications, with permissions of its own. This disposable
+          # machine has no certificate, and nobody to click through System Settings.
+          app=/Applications/LiquidSnap.app
+          mkdir -p $app/Contents/MacOS $app/Contents/Resources
+          cp "$(swift build -c release --show-bin-path)/LiquidSnap" $app/Contents/MacOS/
+          cp Support/Info.plist $app/Contents/; cp -R Support/Languages/*.lproj $app/Contents/Resources/
+          codesign --force --sign - --options runtime --entitlements Support/LiquidSnap.entitlements $app
+          for service in Accessibility ScreenCapture; do
+            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version) values ('kTCCService$service', 'dev.liquidsnap.app', 0, 2, 3, 1)"
+          done
+          defaults -currentHost write com.apple.controlcenter Sound -int 18
+          defaults -currentHost write com.apple.controlcenter NowPlaying -int 18
+          killall ControlCenter || true
+          say -o /tmp/tide.aiff "$(yes "The tide goes out, and the tide comes in, and the boats go up and down, and the harbour lights come on again, one by one, and nobody minds the rain." | head -12)"
+          afconvert -f m4af -d aac /tmp/tide.aiff /tmp/Tide.m4a
+          screencapture -v -V 130 -x out/system.mov & recorder=$!
+          perl -e 'alarm 20; exec @ARGV' open $app --args -skipWelcome 1 -showSettings 1
+          sleep 5
+          status=0
+          perl -e 'alarm 160; exec @ARGV' $app/Contents/MacOS/LiquidSnap --drive-system > out/system.log 2>&1 || status=$?
+          cat out/system.log; echo ---; cp ~/Library/Logs/LiquidSnap.log out/app-system.log || true
+          (sleep 60; kill -INT $recorder 2>/dev/null) & wait $recorder || true
+          pkill -f $app/Contents/MacOS/LiquidSnap || { echo "app crashed"; status=1; }
+          killall Music 2>/dev/null || true
+          exit $status
       - name: No compiler warnings
         if: always()
         run: if grep "warning:" out/build.log; then exit 1; fi

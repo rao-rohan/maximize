@@ -322,3 +322,8 @@
 "Menu bar switches" = "Schalter der Menüleiste";
 "To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "Um Menüleisten-Apps unter einen Pfeil zu legen. Werden beim Beenden von LiquidSnap wieder eingeschaltet.";
 "Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "Optional, um Menüleisten-Apps unter einen Pfeil zu legen. Werden beim Beenden von LiquidSnap wieder eingeschaltet.";
+"Close" = "Schließen";
+"Edit" = "Bearbeiten";
+"Cut" = "Ausschneiden";
+"Paste" = "Einsetzen";
+"Select All" = "Alles auswählen";

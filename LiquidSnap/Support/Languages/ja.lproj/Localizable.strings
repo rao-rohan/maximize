@@ -322,3 +322,8 @@
 "Menu bar switches" = "メニューバーのスイッチ";
 "To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "メニューバーのアプリを1つの矢印にまとめます。LiquidSnapを終了すると元に戻ります。";
 "Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "任意。メニューバーのアプリを1つの矢印にまとめます。LiquidSnapを終了すると元に戻ります。";
+"Close" = "閉じる";
+"Edit" = "編集";
+"Cut" = "カット";
+"Paste" = "ペースト";
+"Select All" = "すべてを選択";

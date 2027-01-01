@@ -380,11 +380,13 @@ final class DockPicker {
         let others = ListedWindow.elsewhere(pid: pid).filter { !known.contains($0.key) && $0.frame.width >= 160 && $0.frame.height >= 100 }
         if !others.isEmpty {
             let menu = await AXQueues.run(pid: pid) { AXWindow.windowMenu(pid: pid) }
-            let titles = Set(here.map(\.title))
-            for w in others where !titles.contains(w.title) {
-                // Apps keep hidden helper windows; the real ones are in the Window menu.
-                if let item = menu[w.title] { result.append(Choice(title: w.title, key: w.key, place: .elsewhere(item), note: String(localized: "Other desktop"))) }
+            // Those on this desktop take their place in the menu first.
+            let places = WindowTitles.places(of: here.map(\.title) + others.map(\.title), in: menu.map(\.title)).dropFirst(here.count)
+            // Apps keep hidden helper windows; the real ones are in the menu.
+            for case (let w, let place?) in zip(others, places) {
+                result.append(Choice(title: w.title, key: w.key, place: .elsewhere(menu[place].item), note: String(localized: "Other desktop")))
             }
+            Log.note("windows elsewhere: \(others.count), found in the menu: \(places.compactMap { $0 }.count) of \(menu.count)")
         }
         return result
     }

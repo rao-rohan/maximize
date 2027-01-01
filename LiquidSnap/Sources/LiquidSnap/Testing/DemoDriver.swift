@@ -767,6 +767,18 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     func buttonNamed(_ prefix: String) async -> CGRect? { await buttons().first { $0.label.hasPrefix(prefix) }?.frame }
 
+    /// The same once it has stopped moving: where a person would aim.
+    func restingButton(_ prefix: String, wait: (Int) async -> Void) async -> CGRect? {
+        var r = await buttonNamed(prefix)
+        for _ in 0..<15 {
+            await wait(150)
+            let now = await buttonNamed(prefix)
+            if let now, now == r { return now }
+            r = now
+        }
+        return r
+    }
+
     /// Drags a file through nested folders, then takes it out again.
     private func folders() async {
         let fm = FileManager.default, root = home.appendingPathComponent("Documents/Demo")
@@ -807,15 +819,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             return true
         }
         func steer(_ name: String, settle: Int = 900) async -> Bool {
-            // Aim where the row comes to rest, as a person would.
-            var r = await buttonNamed(name)
-            for _ in 0..<15 {
-                await hover(150)
-                let now = await buttonNamed(name)
-                if let now, now == r { break }
-                r = now
-            }
-            guard let r else { check(false, "\(name) is offered: \(await buttons().map(\.label))"); return false }
+            guard let r = await restingButton(name, wait: { await hover($0) }) else { check(false, "\(name) is offered: \(await buttons().map(\.label))"); return false }
             await drag(by: CGPoint(x: r.midX - cursor.x, y: r.midY - cursor.y), seconds: 0.5)
             await hover(settle)
             return true
@@ -987,10 +991,10 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await pause(300)
         await key(36)
         await pause(1500)
-        if let square = await buttonNamed("Square") {
+        if let square = await restingButton("Square", wait: { await pause($0) }) {
             await click(square)
             await pause(800)
-            if let done = await buttonNamed("Done") { await click(done) }
+            if let done = await restingButton("Done", wait: { await pause($0) }) { await click(done) }
             await pause(2000)
             let made = desktop.appendingPathComponent("Harbour cropped.jpg")
             let size = (try? PhotoEdits.load(made)).map { [$0.width, $0.height] }

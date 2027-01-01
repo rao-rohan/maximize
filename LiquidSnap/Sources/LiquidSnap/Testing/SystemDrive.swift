@@ -46,9 +46,10 @@ extension DemoDriver {
         await click(toggle)
         await pause(1500)
         check(SMAppService.mainApp.status != .enabled, "and switched off, no longer")
-        await key(13, nil, .maskCommand) // Close settings.
+        await key(13, nil, .maskCommand)
         letGoOfModifiers()
-        await pause(800)
+        await pause(1000)
+        check(await settingsSwitch("Open LiquidSnap at login") == nil, "Command-W closes settings")
     }
 
     /// Rests on one of macOS's icons and returns what the drip says.
@@ -72,6 +73,7 @@ extension DemoDriver {
         let before = Self.output
         guard let said = await rest(on: .sound) else { check(false, "the sound icon is in the menu bar"); return }
         check(said.contains { $0.contains(Self.name(before)) }, "resting on sound says where it plays: \(said)")
+        guard Self.outputs > 1 else { say("      this Mac has one sound output, so there is nothing to switch to"); return }
         guard let use = await buttonNamed("Use") else { check(false, "the other output is offered: \(await buttons().map(\.label))"); return }
         await click(use)
         await pause(1200)
@@ -138,8 +140,10 @@ extension DemoDriver {
         await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.5)
         await pause(2200)
         let found = await cards()
-        check(!found.isEmpty, "resting on its app in the Dock shows it all the same: \(found.map(\.label))")
-        if let card = found.first {
+        let listed = ListedWindow.elsewhere(pid: window.pid).map(\.title), menu = await AXQueues.run(pid: window.pid) { AXWindow.windowMenu(pid: window.pid).map(\.title) }
+        say("      windows elsewhere: \(listed), menu: \(menu)")
+        check(found.contains { $0.label.contains("bash") }, "resting on its app in the Dock shows it all the same: \(found.map(\.label))")
+        if let card = found.first(where: { $0.label.contains("bash") }) {
             await click(card.frame)
             await pause(3000)
             check(isShown(), "and a click goes there")
@@ -218,6 +222,17 @@ extension DemoDriver {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id)
         return id
+    }
+    /// Going by what can play, as the app does.
+    private static var outputs: Int {
+        var size = UInt32(0), address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size)
+        var all = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &all)
+        return all.filter { id in
+            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain), bytes = UInt32(0)
+            return AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &bytes) == noErr && bytes > 0
+        }.count
     }
     private static func name(_ id: AudioDeviceID) -> String {
         var name: Unmanaged<CFString>?, size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)

@@ -322,3 +322,8 @@
 "Menu bar switches" = "菜单栏开关";
 "To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "用于将菜单栏 App 收到一个箭头下。LiquidSnap 退出时会重新打开。";
 "Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "可选，用于将菜单栏 App 收到一个箭头下。LiquidSnap 退出时会重新打开。";
+"Close" = "关闭";
+"Edit" = "编辑";
+"Cut" = "剪切";
+"Paste" = "粘贴";
+"Select All" = "全选";

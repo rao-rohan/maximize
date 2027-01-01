@@ -36,6 +36,18 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(d.update(on: nil, at: 1.25), .close)
     }
 
+    func testWindowsAreFoundInTheMenuByTitle() {
+        XCTAssertEqual(WindowTitles.places(of: ["Plan", "Notes"], in: ["Zoom", "Notes", "Plan"]), [2, 1])
+        // Two alike are two windows.
+        XCTAssertEqual(WindowTitles.places(of: ["Plan", "Plan"], in: ["Plan", "Plan"]), [0, 1])
+        // The size in the title is another one in full screen.
+        XCTAssertEqual(WindowTitles.places(of: ["ada — -zsh — 270×78"], in: ["Minimize", "ada — -zsh — 80×24"]), [1])
+        // An exact match is never lost to a window that is only alike.
+        XCTAssertEqual(WindowTitles.places(of: ["Report 1", "Report 2"], in: ["Report 2"]), [nil, 0])
+        // Hidden helper windows aren't in the menu.
+        XCTAssertEqual(WindowTitles.places(of: ["Focus Proxy", "Min"], in: ["Minimize", "Zoom"]), [nil, nil])
+    }
+
     func testGridStaysOnScreenAndNeverOverlaps() {
         let area = CGRect(x: 0, y: 25, width: 1440, height: 800)
         for side in [DropGrid.Side.bottom, .left, .right] {

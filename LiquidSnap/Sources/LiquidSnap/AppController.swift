@@ -228,6 +228,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     /// In the Dock while one of its windows is open, so it can be found behind others.
     private func front() {
+        if NSApp.mainMenu == nil { NSApp.mainMenu = WindowMenu.make() }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }

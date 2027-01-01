@@ -322,3 +322,8 @@
 "Menu bar switches" = "Interrupteurs de la barre des menus";
 "To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "Pour ranger les apps de la barre des menus sous une flèche. Réactivés quand LiquidSnap quitte.";
 "Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "Facultatif, pour ranger les apps de la barre des menus sous une flèche. Réactivés quand LiquidSnap quitte.";
+"Close" = "Fermer";
+"Edit" = "Édition";
+"Cut" = "Couper";
+"Paste" = "Coller";
+"Select All" = "Tout sélectionner";

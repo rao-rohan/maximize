@@ -322,3 +322,8 @@
 "Menu bar switches" = "메뉴 막대 스위치";
 "To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "메뉴 막대 앱을 화살표 하나에 모읍니다. LiquidSnap을 종료하면 다시 켜집니다.";
 "Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "선택 사항. 메뉴 막대 앱을 화살표 하나에 모읍니다. LiquidSnap을 종료하면 다시 켜집니다.";
+"Close" = "닫기";
+"Edit" = "편집";
+"Cut" = "오려두기";
+"Paste" = "붙여넣기";
+"Select All" = "전체 선택";
