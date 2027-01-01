@@ -51,6 +51,9 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
         AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, NSNumber(value: on))
     }
 
+    /// Asked now, unlike `isMinimized`, which is how it was when the window was found.
+    func isMinimizedNow() -> Bool { (try? Self.copy(element, kAXMinimizedAttribute)) as? Bool == true }
+
     /// The yellow button, in global points.
     func minimizeButtonFrame() -> CGRect? {
         guard let button = try? Self.copy(element, kAXMinimizeButtonAttribute),

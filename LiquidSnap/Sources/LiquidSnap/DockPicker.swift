@@ -56,6 +56,9 @@ final class DockPicker {
         var frame: CGRect
         var leftAt: TimeInterval?
         var entered = false
+        /// Where the pointer was when the window was called, and how long its frame has been the same.
+        var start = CGPoint.zero
+        var stillFor = 0
     }
     private var holding = false
     private var visit: Visit? { didSet { if visit == nil { visitTimer?.cancel() } } }
@@ -132,7 +135,9 @@ final class DockPicker {
             }
             if let panel { let end = frame.map { panel.local($0, space) } ?? home; panel.tuck { $0 === card ? end : home } }
             guard let frame else { return }
-            visit = Visit(window: window, wasMinimized: window.isMinimized, before: before?.key == window.windowID ? nil : before, frame: frame)
+            var new = Visit(window: window, wasMinimized: window.isMinimized, before: before?.key == window.windowID ? nil : before, frame: frame)
+            new.start = Pointer.location
+            visit = new
             watchVisit()
         }
     }
@@ -147,8 +152,16 @@ final class DockPicker {
                 guard let self, var v = self.visit, !Task.isCancelled else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 // Read again each time: on its way out of the Dock a window can give another frame.
-                if let now = ListedWindow.current().first(where: { $0.key == v.window.windowID })?.frame { v.frame = now }
-                if v.frame.contains(Pointer.location) { v.leftAt = nil; v.entered = true }
+                if let now = ListedWindow.current().first(where: { $0.key == v.window.windowID })?.frame {
+                    v.stillFor = now == v.frame ? v.stillFor + 1 : 0
+                    v.frame = now
+                } else { v.stillFor = 0 }
+                let p = Pointer.location
+                if v.frame.contains(p) {
+                    v.leftAt = nil
+                    // A window on its way out of the Dock passes over the pointer. That isn't arriving.
+                    if v.stillFor >= 2, hypot(p.x - v.start.x, p.y - v.start.y) > 24 { v.entered = true }
+                }
                 else if v.leftAt == nil { v.leftAt = now }
                 self.visit = v
                 // The file is still over the Dock's cards at first, so it gets time to arrive.
@@ -156,6 +169,7 @@ final class DockPicker {
                 guard let left = v.leftAt, now - left > patience else { continue }
                 self.visit = nil
                 let done = v
+                Log.note("leaving the opened window, entered \(v.entered), holding \(self.holding)")
                 // On its own: with the visit over this task is cancelled, and would no longer wait.
                 Task { await self.putBack(done) }
                 return
@@ -172,8 +186,11 @@ final class DockPicker {
                 if !holding { tries += 1 }
                 await AXQueues.run(pid: v.window.pid) { v.window.setMinimized(true) }
                 try? await Task.sleep(for: .milliseconds(500))
-                if !ListedWindow.current().contains(where: { $0.key == v.window.windowID }) { break }
+                // Not being on screen is not enough: it may still be on its way out.
+                let away = await AXQueues.run(pid: v.window.pid) { v.window.isMinimizedNow() }
+                if away, !ListedWindow.current().contains(where: { $0.key == v.window.windowID }) { break }
             }
+            Log.note("put the window back, tries \(tries)")
         }
         if let b = v.before { await AXQueues.run(pid: b.pid) { AXWindow.find(b.key, pid: b.pid, appName: b.appName)?.raise() } }
     }

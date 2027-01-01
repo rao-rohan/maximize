@@ -17,7 +17,7 @@ jobs:
         os: [macos-26, macos-26-intel, macos-15-intel]
     name: e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: LiquidSnap
@@ -40,21 +40,21 @@ jobs:
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
             "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture','kTCCServicePostEvent')"
       - name: The system's icon service answers
-        timeout-minutes: 6
+        timeout-minutes: 22
         run: |
+          # On the macOS 26 Intel machines it doesn't for the first ten minutes or more, and until
+          # then no app can open a window. Restarting it doesn't help, so this waits.
           swiftc scripts/icon-probe.swift -o /tmp/icon-probe
-          for try in 1 2 3 4 5; do
-            if perl -e 'alarm 20; exec @ARGV' /tmp/icon-probe; then
-              # What was waiting for it starts afresh.
-              if [ $try -gt 1 ]; then killall Dock Finder SystemUIServer 2>/dev/null || true; sleep 5; fi
-              exit 0
-            fi
-            echo "no answer, try $try: restarting the icon service on this test machine"
-            ps axo pid,etime,time,command | grep -i iconservices | grep -v grep || true
-            sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
-            sleep 10
+          start=$SECONDS
+          while ! perl -e 'alarm 60; exec @ARGV' /tmp/icon-probe; do
+            echo "no answer after $((SECONDS - start)) s"
+            if [ ! -e /tmp/sampled ]; then touch /tmp/sampled; mkdir -p out; perl -e 'alarm 40; exec @ARGV' sudo sample iconservicesd 2 -mayDie -file out/stuck-iconservicesd.txt > /dev/null 2>&1 || true; fi
+            if [ $((SECONDS - start)) -gt 1200 ]; then echo "::warning::This Mac's icon service never answered, so apps can't open windows on it"; exit 0; fi
+            sleep 5
           done
-          echo "::warning::This Mac's icon service never answered, so apps can't open windows on it"
+          echo "answered after $((SECONDS - start)) s"
+          # What was waiting for it starts afresh.
+          if [ $((SECONDS - start)) -gt 30 ]; then killall Dock Finder SystemUIServer 2>/dev/null || true; sleep 8; fi
       - name: Open real apps
         timeout-minutes: 6
         run: |

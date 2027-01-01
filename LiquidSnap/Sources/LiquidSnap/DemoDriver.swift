@@ -157,7 +157,12 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             trail.append("\(Int(cursor.y - before[1].minY - 9))→\(Int((frame(second)?.minY ?? 0) - before[1].minY))")
         }
         await pause(150)
-        let during = now()
+        var during = now()
+        for _ in 0..<15 { // The others may be a step behind on a slow Mac.
+            if hypot(during[0].minX - before[0].minX - during[1].minX + before[1].minX, during[0].minY - before[0].minY - during[1].minY + before[1].minY) <= 3 { break }
+            await pause(100)
+            during = now()
+        }
         let by = CGPoint(x: during[1].minX - before[1].minX, y: during[1].minY - before[1].minY)
         say("pointer → window, down: \(trail), usable height ends at \(ScreenSpace(primaryHeight: NSScreen.screens[0].frame.height).flip(NSScreen.screens[0].visibleFrame).maxY)")
         check(by.x > 30 && by.y > 20 && abs(during[0].minX - before[0].minX - by.x) <= 3 && abs(during[0].minY - before[0].minY - by.y) <= 3,
