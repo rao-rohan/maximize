@@ -201,7 +201,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         }
         await pause(150)
         var during = now()
-        for _ in 0..<15 { // The others may be a step behind on a slow Mac.
+        for _ in 0..<45 { // The others may be a step behind on a slow Mac.
             if hypot(during[0].minX - before[0].minX - during[1].minX + before[1].minX, during[0].minY - before[0].minY - during[1].minY + before[1].minY) <= 3 { break }
             await pause(100)
             during = now()

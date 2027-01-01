@@ -289,7 +289,7 @@ final class Coordinator {
         lateUpdate?.cancel()
         guard let current = drag else { return }
         lateUpdate = Task { @MainActor [weak self] in
-            for wait in [60, 140, 300, 600] {
+            for wait in [60, 140, 300, 600, 1000, 2000] {
                 try? await Task.sleep(for: .milliseconds(wait))
                 guard !Task.isCancelled, let self, self.drag === current, !self.busy else { return }
                 self.updateDrag()

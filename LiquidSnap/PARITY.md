@@ -56,7 +56,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 |---|---|
 | Panel beside the file, search, last used first, undo, crop | tested |
 | Photos, videos, PDFs, sound, any file: the tools' results | tested, except as below |
-| Blurring faces | tested: covering a place so that it can't be read, and no camera details in the copy. Finding the face is macOS's work and was not tried: there is no picture of a real person on the test Macs |
+| Blurring faces | tested: covering a place so that it can't be read, and no camera details in the copy. Finding the face is macOS's work and is not shown to work: it sees none in the drawn faces a Mac comes with, and there is no picture of a real person on the test Macs |
 | AVIF | tested on macOS 26. macOS 15 can't write it, and it isn't offered there |
 | Pages, Numbers and Keynote to PDF | built (the apps aren't on the test Macs) |
 | Share menu, signature drawing, cover and timeline editors (trim, GIF) | tested |

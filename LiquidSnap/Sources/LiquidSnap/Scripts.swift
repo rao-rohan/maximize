@@ -103,5 +103,12 @@ enum Scripts {
         }
         return nil
     }
-    static func playPause(_ song: Song) async { _ = try? await Tool.run("/usr/bin/osascript", ["-e", "tell application id \"\(song.app)\" to playpause"]) }
+    /// Returns once the player says it has changed, or after a moment if it doesn't.
+    static func playPause(_ song: Song) async {
+        guard (try? await Tool.run("/usr/bin/osascript", ["-e", "tell application id \"\(song.app)\" to playpause"])) != nil else { return }
+        for _ in 0..<8 {
+            guard let now = await Self.song(), now.app == song.app, now.isPlaying == song.isPlaying else { return }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
 }
