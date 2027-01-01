@@ -84,17 +84,14 @@ extension DemoDriver {
     }
 
     private func song() async {
-        let open = Process()
-        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        open.arguments = ["-g", "-a", "Music", "/tmp/Tide.m4a"]
-        try? open.run()
+        openWith(["-g", "-a", "Music", "/tmp/Tide.m4a"])
         await pause(8000)
         // Music's welcome, the first time it is opened.
         if let music = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music").first,
            let begin = await Self.button(["Start Listening", "Continue"], in: music.processIdentifier) {
             await click(begin)
             await pause(3000)
-            try? Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: ["-g", "-a", "Music", "/tmp/Tide.m4a"])
+            openWith(["-g", "-a", "Music", "/tmp/Tide.m4a"])
             await pause(3000)
         }
         // Resting there makes macOS ask whether LiquidSnap may talk to Music.
@@ -117,22 +114,33 @@ extension DemoDriver {
         guard let allow = await systemButton(["Allow Full Access", "OK", "Allow"]) else { check(false, "macOS asks about the calendar"); return }
         await click(allow)
         await pause(2000)
-        let add = Process()
-        add.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        add.arguments = ["-n", "-g", "-W", "-a", Bundle.main.bundlePath, "--args", "--drive-meeting"]
-        try? add.run()
+        openWith(["-n", "-g", "-a", Bundle.main.bundlePath, "--args", "--drive-meeting"])
         await pause(5000)
         let said = await rest(on: .clock) ?? []
         check(said.contains("Harbour review"), "once allowed, the clock names the next meeting: \(said)")
     }
 
+    private func openWith(_ arguments: [String]) {
+        do { _ = try Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: arguments) } catch { say("      open failed: \(error)") }
+    }
+
     private func fullScreen() async {
-        guard let window = await window(of: "Terminal"), let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first,
+        openWith(["-a", "Terminal"])
+        await pause(2500)
+        guard let window = await window(of: "Terminal"),
               let dock = DockIcons.pid else { check(false, "test setup: Terminal and the Dock"); return }
-        func set(_ on: Bool) async { await AXQueues.run(pid: window.pid) { _ = AXUIElementSetAttributeValue(window.element, "AXFullScreen" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse) }; await pause(3000) }
+        func set(_ on: Bool) async {
+            for _ in 0..<4 {
+                let error = await AXQueues.run(pid: window.pid) { AXUIElementSetAttributeValue(window.element, "AXFullScreen" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse) }
+                await pause(2500)
+                let now = await AXQueues.run(pid: window.pid) { (try? AXWindow.copy(window.element, "AXFullScreen")) as? Bool == true }
+                if now == on { return }
+                say("      full screen \(on): error \(error.rawValue), now \(now)")
+            }
+        }
         func isShown() -> Bool { window.windowID.map { id in ListedWindow.current().contains { $0.key == id } } ?? false }
         await set(true)
-        finder.activate()
+        openWith(["-a", "Finder"])
         await pause(2500)
         check(!isShown(), "test setup: Terminal fills a screen of its own, out of sight")
         guard let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Terminal", dock: dock) }) else { check(false, "test setup: Terminal in the Dock"); return }

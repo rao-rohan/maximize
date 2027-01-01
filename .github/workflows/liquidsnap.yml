@@ -265,11 +265,6 @@ jobs:
           app=/tmp/LiquidSnap.app; mkdir -p $app/Contents/MacOS $app/Contents/Resources
           cp "$(swift build -c release --show-bin-path)/LiquidSnap" $app/Contents/MacOS/; cp Support/Info.plist $app/Contents/; cp -R Support/Languages/*.lproj $app/Contents/Resources/
           for l in de ja; do perl -e 'alarm 60; exec @ARGV' $app/Contents/MacOS/LiquidSnap -AppleLanguages "($l)" --drive-settings out/settings-$l; done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: e2e-${{ matrix.os }}
-          path: LiquidSnap/out
       - name: The installed app and the system around it
         if: always() && steps.icons.outcome == 'success'
         timeout-minutes: 6
@@ -288,7 +283,7 @@ jobs:
           defaults -currentHost write com.apple.controlcenter Sound -int 18
           defaults -currentHost write com.apple.controlcenter NowPlaying -int 18
           killall ControlCenter || true
-          say -o /tmp/tide.aiff "$(yes "The tide goes out, and the tide comes in, and the boats go up and down, and the harbour lights come on again, one by one, and nobody minds the rain." | head -12)"
+          say -o /tmp/tide.aiff "$(printf 'The tide goes out, and the tide comes in, and the boats go up and down, and nobody minds the rain. %.0s' {1..16})"
           afconvert -f m4af -d aac /tmp/tide.aiff /tmp/Tide.m4a
           screencapture -v -V 130 -x out/system.mov & recorder=$!
           perl -e 'alarm 20; exec @ARGV' open $app --args -skipWelcome 1 -showSettings 1
@@ -300,6 +295,11 @@ jobs:
           pkill -f $app/Contents/MacOS/LiquidSnap || { echo "app crashed"; status=1; }
           killall Music 2>/dev/null || true
           exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-${{ matrix.os }}
+          path: LiquidSnap/out
       - name: No compiler warnings
         if: always()
         run: if grep "warning:" out/build.log; then exit 1; fi

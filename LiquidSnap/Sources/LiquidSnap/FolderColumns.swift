@@ -82,6 +82,7 @@ final class FolderColumns {
     private func ask(_ p: CGPoint) {
         guard !asking, !columns.contains(where: { global($0.drop.goal).contains(p) }) else { rest(); return }
         asking = true; askedAt = p
+        let began = ProcessInfo.processInfo.systemUptime
         Task { @MainActor in
             let hit = await AXQueues.run(pid: -1) { () -> (url: URL, frame: CGRect)? in
                 FinderItem.url(at: p).flatMap { FinderItem.isFolder($0.url) ? $0 : nil }
@@ -92,9 +93,10 @@ final class FolderColumns {
             under = hit.flatMap { h in files.contains(h.url) ? nil : h }
             coverUnder()
             rest()
-            // The pointer went on while that was being answered, and may have stopped since.
-            let now = Pointer.location
-            if now != askedAt { ask(now) }
+            // The pointer went on while that was being answered, and may have stopped since. Or Finder
+            // was too busy to answer, and a file held still would wait for ever.
+            let now = Pointer.location, gaveUp = hit == nil && ProcessInfo.processInfo.systemUptime - began > 0.45
+            if now != askedAt || gaveUp { ask(now) }
         }
     }
 

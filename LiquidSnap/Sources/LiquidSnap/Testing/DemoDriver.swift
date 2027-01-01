@@ -816,6 +816,8 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await pause(150)
             await drag(by: CGPoint(x: c.midX - f.midX, y: c.midY - f.midY), seconds: 0.9)
             await hover(1300)
+            // Finder can be busy for a second or two on these Macs, and the app has to wait for it.
+            for _ in 0..<10 where await buttons().isEmpty { say("      waiting for the columns"); await hover(300) }
             return true
         }
         func steer(_ name: String, settle: Int = 900) async -> Bool {
