@@ -159,29 +159,12 @@ enum PhotoEdits {
         }
     }
 
+    /// For searching. A picture that can't be read has none.
     static func words(in image: CGImage, quickly: Bool = false) -> String {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = quickly ? .fast : .accurate
-        request.minimumTextHeight = 0.006
-        try? VNImageRequestHandler(cgImage: image).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        ((try? TextReader.lines(in: image, quickly: quickly)) ?? []).map(\.text).joined(separator: " ")
     }
 
-    static func text(in image: CGImage) throws -> String {
-        func read(_ level: VNRequestTextRecognitionLevel, anyLanguage: Bool) throws -> String {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = level
-            request.automaticallyDetectsLanguage = anyLanguage
-            request.minimumTextHeight = 0.006
-            try VNImageRequestHandler(cgImage: image).perform([request])
-            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-        }
-        // Not every Mac can tell languages apart, or has the slower reader: macOS 27 in a virtual
-        // machine fails at it. A plainer reading beats none.
-        do { return try read(.accurate, anyLanguage: true) } catch { Log.note("reading text again, without the language: \(error)") }
-        do { return try read(.accurate, anyLanguage: false) } catch { Log.note("reading text again, quickly: \(error)") }
-        return try read(.fast, anyLanguage: false)
-    }
+    static func text(in image: CGImage) throws -> String { try TextReader.lines(in: image).map(\.text).joined(separator: "\n") }
 
     // MARK: Several
 

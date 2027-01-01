@@ -2,18 +2,6 @@ import AVFoundation
 import ImageIO
 import SnapCore
 import UniformTypeIdentifiers
-import Vision
-
-enum VNRecognize {
-    /// Lines of text in a picture, each with a way to find where part of it is (bottom-left fractions).
-    static func text(_ image: CGImage) -> [(String, (Range<String.Index>) -> CGRect?)] {
-        let request = VNRecognizeTextRequest()
-        try? VNImageRequestHandler(cgImage: image).perform([request])
-        return (request.results ?? []).compactMap { line in
-            line.topCandidates(1).first.map { best in (best.string, { r in (try? best.boundingBox(for: r))?.boundingBox }) }
-        }
-    }
-}
 
 /// Videos and sound. Each function writes a new file and can be cancelled.
 enum MediaEdits {

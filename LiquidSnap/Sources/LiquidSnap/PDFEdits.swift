@@ -63,7 +63,7 @@ enum PDFEdits {
         for i in 0..<d.pageCount {
             guard let page = d.page(at: i) else { pages.append([]); continue }
             let has = !(page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            pages.append(has ? [] : VNRecognize.text(try image(page, scale: 2)).compactMap { line in line.1(line.0.startIndex..<line.0.endIndex).map { (line.0, $0) } })
+            pages.append(has ? [] : try TextReader.lines(in: image(page, scale: 2)).compactMap { line in line.box(line.text.startIndex..<line.text.endIndex).map { (line.text, $0) } })
         }
         guard pages.contains(where: { !$0.isEmpty }) else { throw EditError.nothingFound }
         return try redrawn(file, String(localized: "searchable")) { i, page, c in
@@ -167,8 +167,11 @@ enum PDFEdits {
                 }
             } else {
                 // A scan: read the picture.
-                let request = VNRecognize.text(try image(page, scale: 2))
-                for (text, box) in request { for r in sensitive(text) { if let b = box(r) { result.append(Cover(page: i, rect: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height).insetBy(dx: -0.004, dy: -0.003))) } } }
+                for line in try TextReader.lines(in: image(page, scale: 2)) {
+                    for b in sensitive(line.text).compactMap(line.box) {
+                        result.append(Cover(page: i, rect: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height).insetBy(dx: -0.004, dy: -0.003)))
+                    }
+                }
             }
         }
         return result

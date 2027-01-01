@@ -56,6 +56,7 @@ final class FolderColumns {
         if files.isEmpty {
             guard panel == nil else { return } // One of ours, on its way out.
             files = held
+            readyCover(at: p)
         }
         ask(p)
     }
@@ -65,11 +66,11 @@ final class FolderColumns {
         hover.reset(); under = nil
         // The drop itself arrives through the column. This is for a drag that ended elsewhere.
         // On a slow Mac it can take a while to arrive.
-        let over = region.contains(Pointer.location) || cover != nil
+        let over = region.contains(Pointer.location) || cover?.folder != nil
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(over ? 900 : 150))
             if isDropping, NSEvent.pressedMouseButtons == 0 { close(); files = [] }
-            uncover()
+            if NSEvent.pressedMouseButtons == 0 { uncover() }
         }
     }
 
@@ -99,21 +100,29 @@ final class FolderColumns {
 
     /// Lies over the folder under the file from the first moment, or on a slow Mac Finder opens
     /// that folder before the columns are out. Letting go on it drops the file in, as in Finder.
-    private var cover: (panel: MorphPanel, folder: URL)?
-    private func coverUnder() {
-        guard panel == nil, let under else { uncover(); return }
-        guard cover?.folder != under.url else { return }
+    /// A new window refuses a held file for a moment, so this one is there from the start of the
+    /// drag, and stays below the columns until they are gone.
+    private var cover: (panel: MorphPanel, folder: URL?)?
+    private func readyCover(at p: CGPoint) {
+        guard let screen = NSScreen.screens.first(where: { space.flip($0.frame).contains(p) }), cover?.panel.frame != screen.frame else { return }
         uncover()
-        guard let screen = NSScreen.screens.first(where: { space.flip($0.frame).intersects(under.frame) }) else { return }
-        let new = MorphPanel(screen: screen), folder = under.url
+        let new = MorphPanel(screen: screen)
         new.takesKeyboard = false
-        let zone = DropZone(frame: new.local(under.frame, space))
+        new.orderFrontRegardless()
+        cover = (new, nil)
+    }
+    private func coverUnder() {
+        guard panel == nil else { return }
+        guard let under else { cover?.panel.setZone(nil); cover?.folder = nil; return }
+        guard cover?.folder != under.url else { return }
+        readyCover(at: CGPoint(x: under.frame.midX, y: under.frame.midY))
+        guard let panel = cover?.panel else { return }
+        let folder = under.url, zone = DropZone(frame: panel.local(under.frame, space))
         zone.accepts = { [weak self] in self?.operation($0) ?? [] }
         zone.onDrop = { [weak self] copy in self?.place(in: folder, copy: copy) }
-        new.setZone(zone)
-        new.orderFrontRegardless()
-        new.pointer(at: Pointer.location, space)
-        cover = (new, folder)
+        panel.setZone(zone)
+        panel.pointer(at: Pointer.location, space)
+        cover?.folder = folder
     }
     private func uncover() { cover?.panel.orderOut(nil); cover = nil }
 
@@ -121,7 +130,7 @@ final class FolderColumns {
         let now = ProcessInfo.processInfo.systemUptime, p = Pointer.location
         switch hover.update(on: under?.url, inside: panel != nil && region.contains(p), at: now) {
         case .open(let url): if let under { open(url, at: p, over: under.frame) }
-        case .close: close()
+        case .close: close(); coverUnder()
         case nil: break
         }
         timer?.cancel()
@@ -159,7 +168,6 @@ final class FolderColumns {
             panel.setZone(zone)
         }
         add(folder, after: nil, from: origin)
-        uncover()
     }
     private var base = CGRect.null
 

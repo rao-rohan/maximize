@@ -130,7 +130,11 @@ final class MorphPanel: NSPanel {
         wake()
     }
 
-    func setZone(_ view: NSView) { host.addSubview(view, positioned: .below, relativeTo: nil); zone = view }
+    func setZone(_ view: NSView?) {
+        zone?.removeFromSuperview()
+        zone = view
+        if let view { host.addSubview(view, positioned: .below, relativeTo: nil) }
+    }
 
     func remove(_ drop: Drop) { drop.glass.removeFromSuperview(); drops.removeAll { $0 === drop } }
 
