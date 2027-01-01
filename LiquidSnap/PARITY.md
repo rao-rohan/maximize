@@ -3,8 +3,8 @@
 Target: the public feature list and guides at morphglass.app (version 1.1.1, read 31 December 2026).
 Behaviour only: no names, artwork, wording or code are taken from it.
 
-- **tested**: an automated run used it on a real macOS desktop and checked the result. Most run on
-  macOS 26 (Apple silicon) and macOS 15 (Intel).
+- **tested**: an automated run used it on a real macOS desktop and checked the result, on macOS 27
+  and 26 (Apple silicon) and macOS 15 (Intel) unless a row says otherwise.
   Not on macOS 26 on Intel: on GitHub's machines of that kind macOS's icon service hangs and even
   TextEdit opens no window, so only the edits that need no window are tested there.
 - **built**: the code is there and compiles, but no run has used it, for the reason given or because no test exists yet.
@@ -64,9 +64,9 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 ## Menu bar
 | Feature | Status |
 |---|---|
-| Apps under one arrow, macOS 14 and 15 | tested on 15 |
-| Apps under one arrow, macOS 27 | **missing**: it needs macOS 27's switches folder, which has no public documentation known here and no test Mac |
-| Apps under one arrow, macOS 26 | none there either |
+| Apps under one arrow, macOS 14 and 15 | tested on 15, where macOS itself moves icons past the arrow |
+| Apps under one arrow, macOS 27, through macOS's own switches: allowing the folder, an app's own menu, dragging an icon up or down, everything back on quitting | tested. On the test Macs macOS doesn't enforce the permission for that folder, so that part is only known to ask |
+| The same on macOS 26 | tested. The other app offers nothing there |
 | From the side of the screen | tested on 15 |
 | Rest on the clock | tested |
 | Rest on battery, sound and AirPods, Wi-Fi, now playing; next meeting | built (the test Macs have none of these) |

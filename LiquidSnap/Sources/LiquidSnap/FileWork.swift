@@ -92,6 +92,40 @@ enum FinderItem {
         return (place, frame)
     }
 
+    /// The folders in the Finder window at a point, as far as Finder names them in time.
+    struct Nearby {
+        let window: CGRect?
+        let folders: [(url: URL, frame: CGRect)]
+        /// Nil as well if another window is there now, or this one has moved.
+        func folder(at p: CGPoint) -> (url: URL, frame: CGRect)? {
+            guard let hit = folders.first(where: { $0.frame.contains(p) }), ListedWindow.current().first(where: { $0.frame.contains(p) })?.frame == window else { return nil }
+            return hit
+        }
+    }
+    static func nearby(_ p: CGPoint) -> Nearby? {
+        let end = ProcessInfo.processInfo.systemUptime + 0.5
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else { return nil }
+        let window = ListedWindow.current().first { $0.frame.contains(p) }
+        if let window, window.pid != finder { return nil }
+        guard var list = element(at: p) else { return nil }
+        for _ in 0..<8 {
+            AXUIElementSetMessagingTimeout(list, AXWindow.messagingTimeout)
+            let role = (try? AXWindow.copy(list, kAXRoleAttribute)) as? String
+            if role == kAXListRole || role == kAXOutlineRole { break }
+            guard let up = AXWindow.related(list, kAXParentAttribute) else { return nil }
+            list = up
+        }
+        var found: [(url: URL, frame: CGRect)] = [], next = children(list).map { ($0, 0) }
+        while !next.isEmpty, found.count < 200, ProcessInfo.processInfo.systemUptime < end {
+            let (e, depth) = next.removeFirst()
+            if let hit = link(e) { found.append(hit) }
+            else if (try? AXWindow.copy(e, kAXRoleAttribute)) as? String == kAXRowRole {
+                if let url = address(e), let frame = try? AXWindow.frame(of: e) { found.append((url, frame)) }
+            } else if depth < 2 { next += children(e).map { ($0, depth + 1) } }
+        }
+        return Nearby(window: window?.frame, folders: found.filter { isFolder($0.url) && (window?.frame.intersects($0.frame) ?? true) })
+    }
+
     /// The file at a point, with the rest of the selection if it is part of one.
     static func files(at p: CGPoint) -> (urls: [URL], frame: CGRect)? {
         guard let hit = url(at: p) else { return nil }

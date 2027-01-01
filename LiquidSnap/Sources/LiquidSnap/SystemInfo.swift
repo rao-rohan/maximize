@@ -205,7 +205,7 @@ final class SystemInfo: NSObject, CLLocationManagerDelegate {
     private func song() async -> [InfoLine] {
         guard let s = await Scripts.song() else { return [] }
         let left = Duration.seconds(s.left).formatted(.time(pattern: .minuteSecond))
-        return [InfoLine(text: s.title, detail: "\(s.artist)  −\(left)", button: s.isPlaying ? String(localized: "Pause") : String(localized: "Play")) { [weak self] in
+        return [InfoLine(text: s.title, detail: (s.artist.isEmpty ? "" : s.artist + "  ") + "−\(left)", button: s.isPlaying ? String(localized: "Pause") : String(localized: "Play")) { [weak self] in
             Task { @MainActor in await Scripts.playPause(s); self?.onChange() }
         }]
     }

@@ -94,9 +94,9 @@ enum Scripts {
               return (name of t) & linefeed & (artist of t) & linefeed & (duration of t) & linefeed & player position & linefeed & (player state is playing)
             end tell
             """
-            guard let out = try? await Tool.run("/usr/bin/osascript", ["-e", script]) else { continue }
+            guard let out = try? await Tool.run("/usr/bin/osascript", ["-e", script]) else { Log.note("\(app) didn't say what is playing"); continue }
             let lines = out.components(separatedBy: "\n")
-            guard lines.count >= 5 else { continue }
+            guard lines.count >= 5 else { Log.note("\(app) has stopped"); continue }
             func number(_ s: String) -> Double { Double(s.replacingOccurrences(of: ",", with: ".")) ?? 0 }
             let length = number(lines[2]) / (app == "Spotify" ? 1000 : 1) // Spotify counts in milliseconds.
             return Song(app: id, title: lines[0], artist: lines[1], left: max(0, length - number(lines[3])), isPlaying: lines[4] == "true")

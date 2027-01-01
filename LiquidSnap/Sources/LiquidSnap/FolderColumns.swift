@@ -15,7 +15,7 @@ final class FolderColumns {
     private var steer = Dwell<Target>(delay: 0.3, grace: 60)
     private var files: [URL] = [] // In hand. Empty when browsing.
     private var under: (url: URL, frame: CGRect)?
-    private var asking = false, askedAt = CGPoint.zero
+    private var asking = false
     private var timer: Task<Void, Never>?
 
     private var panel: MorphPanel?
@@ -46,6 +46,24 @@ final class FolderColumns {
     func pressed(_ p: CGPoint) {
         hover.reset(); under = nil
         if panel != nil, !region.contains(p) { close() }
+        look(around: p)
+    }
+
+    /// Where the folders are, asked before a drag begins. During one Finder can take seconds to
+    /// answer and then open the folder itself first.
+    private var nearby: FinderItem.Nearby?
+    private var isGuess = false
+    private var press = 0
+    private func look(around p: CGPoint) {
+        press += 1; nearby = nil; isGuess = false
+        guard preferences.dropIntoFolders else { return }
+        let mine = press
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50)) // Most clicks are over by then.
+            guard mine == press, NSEvent.pressedMouseButtons & 1 != 0 else { return }
+            let found = await AXQueues.run(pid: -3) { FinderItem.nearby(p) }
+            if mine == press { nearby = found }
+        }
     }
 
     /// - Parameter held: the files being dragged, empty if it's something else.
@@ -80,8 +98,11 @@ final class FolderColumns {
     }
 
     private func ask(_ p: CGPoint) {
-        guard !asking, !columns.contains(where: { global($0.drop.goal).contains(p) }) else { rest(); return }
-        asking = true; askedAt = p
+        guard !columns.contains(where: { global($0.drop.goal).contains(p) }) else { rest(); return }
+        let guess = nearby?.folder(at: p)
+        if guess != nil || isGuess { isGuess = guess != nil; found(guess) }
+        guard !asking else { rest(); return }
+        asking = true
         let began = ProcessInfo.processInfo.systemUptime
         Task { @MainActor in
             let hit = await AXQueues.run(pid: -1) { () -> (url: URL, frame: CGRect)? in
@@ -89,15 +110,23 @@ final class FolderColumns {
             }
             asking = false
             guard isDropping else { return }
-            if hit?.url != under?.url { Log.note("holding a file over a folder: \(hit != nil)") }
-            under = hit.flatMap { h in files.contains(h.url) ? nil : h }
-            coverUnder()
-            rest()
-            // The pointer went on while that was being answered, and may have stopped since. Or Finder
-            // was too busy to answer, and a file held still would wait for ever.
-            let now = Pointer.location, gaveUp = hit == nil && ProcessInfo.processInfo.systemUptime - began > 0.45
-            if now != askedAt || gaveUp { ask(now) }
+            // Finder can be too busy to answer, and a file held still would wait for ever.
+            let gaveUp = hit == nil && ProcessInfo.processInfo.systemUptime - began > 0.45
+            // The pointer went on while that was being answered, and may have stopped since.
+            let now = Pointer.location
+            if !gaveUp {
+                if let old = nearby?.folder(at: p), old.url != hit?.url { nearby = nil } // The window shows something else now.
+                if now == p || nearby?.folder(at: now) == nil { isGuess = false; found(hit) }
+            }
+            if now != p || gaveUp { ask(now) }
         }
+    }
+
+    private func found(_ folder: (url: URL, frame: CGRect)?) {
+        if folder?.url != under?.url { Log.note("holding a file over a folder: \(folder != nil)\(isGuess ? ", as seen before the drag" : "")") }
+        under = folder.flatMap { files.contains($0.url) ? nil : $0 }
+        coverUnder()
+        rest()
     }
 
     /// Lies over the folder under the file from the first moment, or on a slow Mac Finder opens
