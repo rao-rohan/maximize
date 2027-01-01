@@ -25,7 +25,13 @@ enum MediaEdits {
     private static func export(_ asset: AVAsset, _ preset: String, _ type: AVFileType, _ to: URL, range: CMTimeRange? = nil,
                                video: AVVideoComposition? = nil, limit: Int64? = nil) async throws -> URL {
         guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { throw EditError.unsupported }
-        session.outputURL = to
+        // macOS keeps half-made files beside the result while it works. Out of sight, and moved into
+        // place once it is whole.
+        let fm = FileManager.default
+        let workshop = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: to, create: true)
+        defer { try? fm.removeItem(at: workshop) }
+        let draft = workshop.appendingPathComponent(to.lastPathComponent)
+        session.outputURL = draft
         session.outputFileType = type
         session.shouldOptimizeForNetworkUse = true
         session.audioTimePitchAlgorithm = .spectral // Faster or slower at the same pitch.
@@ -40,9 +46,9 @@ enum MediaEdits {
         defer { watch.cancel() }
         await withTaskCancellationHandler { await running.export() } onCancel: { running.cancelExport() }
         guard session.status == .completed else {
-            try? FileManager.default.removeItem(at: to)
             throw session.status == .cancelled ? EditError.cancelled : session.error ?? EditError.failed
         }
+        try fm.moveItem(at: draft, to: to)
         return to
     }
 

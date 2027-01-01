@@ -24,6 +24,7 @@ extension DemoDriver {
     }
 
     func edge() async {
+        _ = started
         letGoOfModifiers()
         guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else { check(false, "test setup: Finder"); return }
         await AXQueues.run(pid: finder) { for w in AXWindow.windows(pid: finder, appName: "Finder") where w.windowID != nil { w.setMinimized(true) } }

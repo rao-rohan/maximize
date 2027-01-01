@@ -1,5 +1,4 @@
 import AppKit
-import Quartz
 import SnapCore
 
 /// Folders as columns at the pointer: to put a dragged file away as deep as needed, or to take
@@ -75,7 +74,7 @@ final class FolderColumns {
 
     func pointerMoved(_ p: CGPoint) {
         panel?.pointer(at: p, space)
-        if panel != nil, !isDropping, NSEvent.pressedMouseButtons == 0, !region.insetBy(dx: -40, dy: -40).contains(p), !previewing { close() }
+        if panel != nil, !isDropping, NSEvent.pressedMouseButtons == 0, !region.insetBy(dx: -40, dy: -40).contains(p), !QuickLook.shared.isShown { close() }
     }
 
     private func ask(_ p: CGPoint) {
@@ -372,7 +371,7 @@ final class FolderColumns {
                 add(row.url, after: active, from: rowFrame(columns[active], row.url))
                 activate(columns.count - 1)
             } else if event.keyCode != 124 { NSWorkspace.shared.open(row.url); close() }
-        case 49 where query.isEmpty: togglePreview()
+        case 49 where query.isEmpty: QuickLook.shared.toggle(selectedURL.map { [$0] } ?? [], over: panel)
         default:
             guard let text = event.characters, !text.isEmpty, text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && $0.value < 0xF700 }) else { return false }
             query += text; find()
@@ -427,32 +426,16 @@ final class FolderColumns {
 
     // MARK: Quick Look
 
-    private let preview = PreviewSource()
-    private var previewing: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
     private var selectedURL: URL? {
         guard let c = columns.last(where: { $0.view.isActive }), let i = c.view.selected, c.rows.indices.contains(i) else { return nil }
         return c.rows[i].url
     }
-    private func togglePreview() {
-        guard let panel = QLPreviewPanel.shared() else { return }
-        if panel.isVisible { panel.orderOut(nil); return }
-        guard let url = selectedURL else { return }
-        preview.url = url
-        panel.dataSource = preview
-        panel.level = .statusBar
-        panel.orderFront(nil)
-        panel.reloadData()
-    }
-    private func refreshPreview() {
-        guard previewing, let url = selectedURL else { return }
-        preview.url = url
-        QLPreviewPanel.shared().reloadData()
-    }
+    private func refreshPreview() { QuickLook.shared.follow(selectedURL.map { [$0] } ?? []) }
 
     func close() {
         search?.cancel(); timer?.cancel()
         hover.reset(); steer.reset()
-        if previewing { QLPreviewPanel.shared().orderOut(nil) }
+        QuickLook.shared.close()
         guard let panel else { return }
         let end = panel.local(origin, space)
         panel.tuck { _ in end }
@@ -475,13 +458,6 @@ final class DropZone: NSView {
         onDropURLs(sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
         return true
     }
-}
-
-@MainActor
-final class PreviewSource: NSObject, @preconcurrency QLPreviewPanelDataSource {
-    var url: URL?
-    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { url == nil ? 0 : 1 }
-    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! { url as NSURL? }
 }
 
 /// One folder's rows. A drop target while a file is in hand, a drag source otherwise.

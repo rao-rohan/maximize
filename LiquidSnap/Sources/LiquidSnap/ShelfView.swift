@@ -1,10 +1,9 @@
 import AppKit
-import Quartz
 import SnapCore
 
 /// The contents of the shelf: saved frames, then pictures by day.
 @MainActor
-final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, @preconcurrency QLPreviewPanelDataSource {
+final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {
     var onQuery: (String) -> Void = { _ in }
     var onOpen: ([URL]) -> Void = { _ in }
     var onTrash: ([URL]) -> Void = { _ in }
@@ -24,7 +23,7 @@ final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
     private var savedFrames: [SavedFrame] = []
     private var menuOpen = false
     /// Something is open on top that needs the shelf to stay.
-    var isBusy: Bool { menuOpen || (QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible) }
+    var isBusy: Bool { menuOpen || QuickLook.shared.isShown }
 
     init(frame: CGRect, look: Look) {
         self.look = look
@@ -126,7 +125,7 @@ final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         case 8 where command: copy(urls)
         case 36, 76:
             if let f = savedFrames.first, urls.isEmpty { onFrame(f) } else if urls.isEmpty, let first = sections.first?.items.first { onOpen([first.url]) } else { onOpen(urls) }
-        case 49 where query.isEmpty: preview()
+        case 49 where query.isEmpty: QuickLook.shared.toggle(urls, over: window)
         case 123...126:
             if urls.isEmpty, !sections.isEmpty { grid.selectionIndexPaths = [IndexPath(item: 0, section: 0)]; return true }
             return false // The grid moves the selection itself.
@@ -151,7 +150,7 @@ final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         if !grid.selectionIndexPaths.contains(p) { grid.selectionIndexPaths = [p] }
         let urls = selectedURLs, menu = NSMenu()
         menu.addItem(ActionItem(String(localized: "Open")) { [weak self] in self?.onOpen(urls) })
-        menu.addItem(ActionItem(String(localized: "Quick Look")) { [weak self] in self?.preview() })
+        menu.addItem(ActionItem(String(localized: "Quick Look")) { [weak self] in QuickLook.shared.toggle(urls, over: self?.window) })
         menu.addItem(ActionItem(String(localized: "Work on It…")) { [weak self] in self?.onWork(urls) })
         menu.addItem(ActionItem(String(localized: "Copy")) { [weak self] in self?.copy(urls) })
         menu.addItem(ActionItem(String(localized: "Share…")) { [weak self] in
@@ -163,42 +162,6 @@ final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         menu.addItem(ActionItem(String(localized: "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting(urls) })
         menu.addItem(ActionItem(String(localized: "Move to Trash")) { [weak self] in self?.onTrash(urls) })
         return menu
-    }
-
-    // MARK: Quick Look
-
-    private func preview() {
-        guard let panel = QLPreviewPanel.shared(), !selectedURLs.isEmpty else { return }
-        if panel.isVisible { panel.orderOut(nil); return }
-        panel.dataSource = self
-        panel.level = .statusBar
-        panel.orderFront(nil)
-        panel.reloadData()
-    }
-    func endPreview() { if QLPreviewPanel.sharedPreviewPanelExists() { QLPreviewPanel.shared().orderOut(nil) } }
-    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { selectedURLs.count }
-    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! { selectedURLs[index] as NSURL }
-
-    @MainActor
-    final class Grid: NSCollectionView {
-        weak var owner: ShelfView?
-        override func menu(for event: NSEvent) -> NSMenu? { owner?.menu(at: indexPathForItem(at: convert(event.locationInWindow, from: nil))) }
-        override func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) { (window as? MorphPanel)?.dragMoved(to: screenPoint) }
-        override func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-            super.draggingSession(session, endedAt: screenPoint, operation: operation)
-            Log.note("shelf drag ended, operation \(operation.rawValue), stepped aside \(window?.ignoresMouseEvents ?? true)")
-        }
-        override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) { owner?.menuOpen = true }
-        override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) { owner?.menuOpen = false }
-        override func mouseDown(with event: NSEvent) {
-            if event.clickCount == 2, let owner, !owner.selectedURLs.isEmpty { owner.onOpen(owner.selectedURLs); return }
-            // Shift selects from the last picked one to this one.
-            if event.modifierFlags.contains(.shift), let to = indexPathForItem(at: convert(event.locationInWindow, from: nil)), let owner, let from = selectionIndexPaths.sorted().last {
-                let all = owner.sections.enumerated().flatMap { s, x in x.items.indices.map { IndexPath(item: $0, section: s) } }
-                if let a = all.firstIndex(of: from), let b = all.firstIndex(of: to) { selectionIndexPaths.formUnion(all[min(a, b)...max(a, b)]); return }
-            }
-            super.mouseDown(with: event)
-        }
     }
 }
 

@@ -7,6 +7,7 @@ import SnapCore
 /// and Quick Look. Works on made-up files on the desktop, and checks the files that come out.
 extension DemoDriver {
     func editors() async {
+        _ = started
         letGoOfModifiers()
         let desktop = home.appendingPathComponent("Desktop")
         let paper = desktop.appendingPathComponent("Agreement.pdf"), film = desktop.appendingPathComponent("Film.mov")
@@ -19,7 +20,7 @@ extension DemoDriver {
         await pause(3000)
         let made = { (stem: String) in
             ((try? FileManager.default.contentsOfDirectory(at: desktop, includingPropertiesForKeys: nil)) ?? [])
-                .first { $0.lastPathComponent.hasPrefix(stem) && $0 != paper && $0 != film }
+                .first { $0.lastPathComponent.hasPrefix(stem) && $0.lastPathComponent != paper.lastPathComponent && $0.lastPathComponent != film.lastPathComponent }
         }
 
         await signing(paper, finder, made)
@@ -120,7 +121,8 @@ extension DemoDriver {
 
     /// Dark points within a part of the first page, given in fractions from the top left.
     private static func ink(_ file: URL, _ part: CGRect) -> Int {
-        guard let page = PDFDocument(url: file)?.page(at: 0), let image = try? PDFEdits.image(page, scale: 1) else { return 0 }
+        guard let document = PDFDocument(url: file), let page = document.page(at: 0), let image = try? PDFEdits.image(page, scale: 1) else { return 0 }
+        withExtendedLifetime(document) {}
         let w = image.width, h = image.height
         var pixels = [UInt8](repeating: 255, count: w * h)
         guard let c = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 0 }
@@ -176,11 +178,19 @@ extension DemoDriver {
     private func sharing(_ paper: URL, _ finder: pid_t) async {
         let before = Set(windows().map(\.id))
         guard await open("Share…", on: paper, finder) else { return }
+        // The tool's own panel is one of them, so more than that has to be new. macOS can take
+        // seconds to fill its menu.
+        var new = windows()
+        for _ in 0..<40 {
+            new = windows().filter { !before.contains($0.id) && $0.size.width > 100 && $0.size.height > 60 }
+            if new.count >= 2 { break }
+            await pause(250)
+        }
         await pause(1500)
-        // The tool's own panel is one of them, so more than that has to be new.
-        let new = windows().filter { !before.contains($0.id) && $0.size.width > 100 && $0.size.height > 60 }
         check(new.count >= 2, "Share opens the system's share menu: \(new.map { "\($0.owner) \($0.size)" })")
-        await key(53); await pause(900); await key(53); await pause(900)
+        // Closes the menu, clears what was typed, closes the panel.
+        for _ in 0..<3 { await key(53); await pause(900) }
+        check(await buttons().isEmpty, "Escape closes it again: \(await buttons().map(\.label))")
         await move(to: CGPoint(x: 900, y: 980), seconds: 0.4); await pause(1200)
     }
 

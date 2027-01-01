@@ -376,6 +376,7 @@ final class Coordinator {
     private func perform(_ work: @escaping @MainActor () async -> Void) {
         guard !busy else { return }
         busy = true
+        updateClicks()
         Task { @MainActor in
             await work()
             busy = false
@@ -755,18 +756,24 @@ final class Coordinator {
     // MARK: Collapsing into the Dock
 
     private func updateClicks() {
-        clicks.isEnabled = isEnabled && (boxes.contains { $0.isVisible } || overSingleButton || (dockApp() != nil && boxes.contains { $0.isCollapsed }))
+        clicks.isEnabled = isEnabled && ((busy && !boxes.isEmpty) || boxes.contains { $0.isVisible } || overSingleButton || (dockApp() != nil && boxes.contains { $0.isCollapsed }))
     }
     private var overSingleButton = false
 
     private func interceptMinimize(_ point: CGPoint) -> Bool {
-        guard isEnabled, !busy, let top = ListedWindow.current().first(where: { $0.frame.contains(point) }) else { return false }
+        guard isEnabled, let top = ListedWindow.current().first(where: { $0.frame.contains(point) }) else { return false }
         func hit(_ button: CGRect?) -> Bool { button?.offsetBy(dx: top.frame.minX, dy: top.frame.minY).contains(point) ?? false }
         if let box = box(with: top.key) {
-            guard box.isVisible, hit(box.minimizeButtons[top.key]) else { return false }
-            perform { [self] in await collapse(box) }
+            guard box.isVisible || busy, hit(box.minimizeButtons[top.key] ?? singleButtons[top.key]) else { return false }
+            // In the middle of an animation this waits for its end. Let through, the click would
+            // minimize one window and leave the others.
+            whenFree { [weak self] in
+                guard let self, !box.isCollapsed, boxes.contains(where: { $0 === box }) else { return }
+                perform { [self] in await collapse(box) }
+            }
             return true
         }
+        guard !busy else { return false }
         guard preferences.melt, hit(singleButtons[top.key]), windows[top.key] != nil, let stage = stage(for: top.frame) else { return false }
         let box = Box(SnapGroup(key: top.key, frame: top.frame, gap: tuning.gap), displayID: stage.displayID)
         boxes.append(box)

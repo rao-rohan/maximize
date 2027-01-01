@@ -11,7 +11,7 @@ import SnapCore
 final class DemoDriver: NSObject, NSApplicationDelegate {
     private var failures = 0
     private let clock = ContinuousClock()
-    private lazy var started = clock.now
+    lazy var started = clock.now
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
@@ -1046,6 +1046,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await hover(1800)
             let f = frame(inbox)
             check(f != nil, "slowing down in one opens the real window")
+            // Long enough for macOS to bring forward whatever the file waits over.
+            await hover(3000)
+            check(ListedWindow.current().first?.key == inbox.windowID, "and it stays in front while the file is on its way: \(ListedWindow.current().first?.appName ?? "nothing")")
             if let f { await drag(by: CGPoint(x: f.midX + 60 - cursor.x, y: f.midY + 40 - cursor.y), seconds: 0.6); await pause(800) }
             await release()
             await pause(1200)

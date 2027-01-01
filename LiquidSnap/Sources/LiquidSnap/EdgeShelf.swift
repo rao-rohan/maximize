@@ -1,5 +1,4 @@
 import AppKit
-import Quartz
 import QuickLookThumbnailing
 import SnapCore
 import Vision
@@ -290,7 +289,7 @@ final class EdgeShelf {
         timer?.cancel()
         dwell.reset()
         guard let panel else { return }
-        view?.endPreview()
+        QuickLook.shared.close()
         let left = isLeft
         panel.tuck { CGRect(x: left ? -14 : panel.frame.width - 2, y: $0.goal.midY - 60, width: 16, height: 120) }
         self.panel = nil; view = nil; region = .null
