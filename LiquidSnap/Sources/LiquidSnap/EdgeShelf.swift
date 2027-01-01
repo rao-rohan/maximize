@@ -24,6 +24,7 @@ final class EdgeShelf {
     private var dwell = Dwell<Int>(delay: 0.25, grace: 0.4)
     private var timer: Task<Void, Never>?
     private var region = CGRect.null
+    private var opened: (drop: Drop, screen: NSScreen, at: CGFloat)?
     private var active = false
     private let defaults = UserDefaults.standard
     private var space: ScreenSpace { ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0) }
@@ -236,20 +237,14 @@ final class EdgeShelf {
         guard panel == nil else { return }
         closePeek()
         clearOld()
-        let area = space.flip(screen.visibleFrame), whole = space.flip(screen.frame)
-        let shown = Shelf.sections(items(), kept: kept, now: Date())
-        var needed: CGFloat = preferences.framesAtEdge && frames?.frames.isEmpty == false ? 134 : 62
-        for section in shown { needed += 36 + CGFloat((section.items.count + 1) / 2) * 118 }
-        let size = CGSize(width: 312, height: max(220, min(needed, 720, area.height - 40)))
-        let y = max(area.minY + 12, min(p.y - size.height / 2, area.maxY - size.height - 12))
-        let r = CGRect(x: isLeft ? whole.minX + 10 : whole.maxX - 10 - size.width, y: y, width: size.width, height: size.height)
+        let whole = space.flip(screen.frame), r = place(Shelf.sections(items(), kept: kept, now: Date()), on: screen, at: p.y)
         let start = CGRect(x: isLeft ? whole.minX - 12 : whole.maxX - 4, y: p.y - 60, width: 16, height: 120)
         let panel = MorphPanel(screen: screen)
         let drop = Drop(look: preferences.look, radius: 26, from: panel.local(start, space), to: panel.local(r, space))
-        let view = ShelfView(frame: CGRect(origin: .zero, size: size), look: preferences.look)
+        let view = ShelfView(frame: CGRect(origin: .zero, size: r.size), look: preferences.look)
         drop.body.addSubview(view)
-        self.panel = panel; self.view = view
-        region = r.insetBy(dx: -14, dy: -14).union(CGRect(x: isLeft ? whole.minX : r.minX, y: r.minY, width: r.width + 10, height: r.height))
+        self.panel = panel; self.view = view; opened = (drop, screen, p.y)
+        region = reach(of: r, on: screen)
         view.onQuery = { [weak self] _ in self?.refresh() }
         view.onOpen = { [weak self] in $0.forEach { NSWorkspace.shared.open($0) }; self?.close() }
         view.onTrash = { [weak self] urls in
@@ -279,9 +274,40 @@ final class EdgeShelf {
         panel.makeFirstResponder(view.grid)
     }
 
+    /// Tall enough for what is shown, near the pointer.
+    private func place(_ shown: [(heading: Shelf.Heading, items: [Shelf.Item])], on screen: NSScreen, at y: CGFloat) -> CGRect {
+        let area = space.flip(screen.visibleFrame), whole = space.flip(screen.frame)
+        var needed: CGFloat = preferences.framesAtEdge && frames?.frames.isEmpty == false ? 134 : 62
+        for section in shown { needed += 36 + CGFloat((section.items.count + 1) / 2) * 118 }
+        let size = CGSize(width: 312, height: max(220, min(needed, 720, area.height - 40)))
+        return CGRect(x: isLeft ? whole.minX + 10 : whole.maxX - 10 - size.width,
+                      y: max(area.minY + 12, min(y - size.height / 2, area.maxY - size.height - 12)), width: size.width, height: size.height)
+    }
+
+    /// Where the pointer may be without closing it: the shelf, a margin, and the way to the edge.
+    private func reach(of r: CGRect, on screen: NSScreen) -> CGRect {
+        let whole = space.flip(screen.frame)
+        return r.insetBy(dx: -14, dy: -14).union(CGRect(x: isLeft ? whole.minX : r.minX, y: r.minY, width: r.width + 10, height: r.height))
+    }
+
+    /// Makes room when something is kept or lands while the shelf is open. It never shrinks, which
+    /// would pull it from under the pointer.
+    private func grow(for shown: [(heading: Shelf.Heading, items: [Shelf.Item])]) {
+        guard let panel, let view, let opened, view.query.isEmpty else { return }
+        let r = place(shown, on: opened.screen, at: opened.at)
+        guard r.height > view.frame.height + 1 else { return }
+        view.setFrameSize(r.size)
+        opened.drop.resize(to: panel.local(r, space))
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { opened.drop.jump() }
+        region = region.union(reach(of: r, on: opened.screen))
+        panel.wake()
+    }
+
     private func refresh() {
         guard let view else { return }
-        view.show(Shelf.sections(items(), kept: kept, words: words, query: view.query, now: Date()),
+        let shown = Shelf.sections(items(), kept: kept, words: words, query: view.query, now: Date())
+        grow(for: shown)
+        view.show(shown,
                   frames: preferences.framesAtEdge ? (frames?.frames ?? []).filter { TextMatch.matches(view.query, $0.name) } : [])
     }
 
@@ -292,7 +318,7 @@ final class EdgeShelf {
         QuickLook.shared.close()
         let left = isLeft
         panel.tuck { CGRect(x: left ? -14 : panel.frame.width - 2, y: $0.goal.midY - 60, width: 16, height: 120) }
-        self.panel = nil; view = nil; region = .null
+        self.panel = nil; view = nil; opened = nil; region = .null
     }
 
     // MARK: Peek

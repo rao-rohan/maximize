@@ -111,7 +111,7 @@ extension DemoDriver {
         await type("keep"); await pause(250); await key(36); await pause(1000)
         check(await elements(kAXStaticTextRole).contains { $0.label == "Kept" }, "Keep puts a file in its own row at the top: \(await elements(kAXStaticTextRole).map(\.label))")
 
-        guard let a = await item("Beach.png"), let b = await item("Poster.png") else { check(false, "both files are shown"); return }
+        guard let a = await item("Beach.png"), let b = await item("Poster.png") else { check(false, "the shelf grows, so both files are still shown"); return }
         await click(a); await pause(400)
         command = true
         await click(b); await pause(400)
