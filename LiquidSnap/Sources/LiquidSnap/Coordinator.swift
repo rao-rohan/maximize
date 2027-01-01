@@ -370,6 +370,7 @@ final class Coordinator {
     /// Runs now, or once the animation under way is over, for what mustn't get lost.
     private func whenFree(_ work: @escaping @MainActor () -> Void) {
         guard busy else { work(); return }
+        log("waiting for the animation to end")
         Task { @MainActor [weak self] in
             for _ in 0..<200 where self?.busy == true { try? await Task.sleep(for: .milliseconds(50)) }
             if self?.busy == false { work() }
@@ -584,7 +585,8 @@ final class Coordinator {
 
     private func remember(_ step: UndoStep) { undoSteps = undoSteps.suffix(19) + [step] }
 
-    func undo() {
+    func undo() { whenFree { [weak self] in self?.undoNow() } }
+    private func undoNow() {
         guard !busy, let step = undoSteps.popLast() else { return }
         perform { [self] in
             step.box.isVisible = false
@@ -999,7 +1001,8 @@ final class Coordinator {
     /// A window that melted alone isn't a group once it is back.
     private func forgetSingle(_ box: Box) { if box.group.keys.count == 1 { boxes.removeAll { $0 === box } } }
 
-    func collapseFront() {
+    func collapseFront() { whenFree { [weak self] in self?.collapseNow() } }
+    private func collapseNow() {
         guard let box = boxes.first(where: { $0.isVisible }) else { return }
         perform { [self] in await collapse(box) }
     }

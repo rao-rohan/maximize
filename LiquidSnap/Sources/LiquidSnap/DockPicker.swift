@@ -155,21 +155,27 @@ final class DockPicker {
                 let patience = self.holding && !v.entered ? 6 : 0.7
                 guard let left = v.leftAt, now - left > patience else { continue }
                 self.visit = nil
-                if v.wasMinimized {
-                    // An app that is still taking the file can miss it, and Finder does nothing
-                    // about it until the drag is over.
-                    var tries = 0
-                    while tries < 8 {
-                        if !self.holding { tries += 1 }
-                        await AXQueues.run(pid: v.window.pid) { v.window.setMinimized(true) }
-                        try? await Task.sleep(for: .milliseconds(500))
-                        if !ListedWindow.current().contains(where: { $0.key == v.window.windowID }) { break }
-                    }
-                }
-                if let b = v.before { await AXQueues.run(pid: b.pid) { AXWindow.find(b.key, pid: b.pid, appName: b.appName)?.raise() } }
+                let done = v
+                // On its own: with the visit over this task is cancelled, and would no longer wait.
+                Task { await self.putBack(done) }
                 return
             }
         }
+    }
+
+    private func putBack(_ v: Visit) async {
+        if v.wasMinimized {
+            // An app that is still taking the file can miss it, and Finder does nothing about it
+            // until the drag is over.
+            var tries = 0
+            while tries < 8 {
+                if !holding { tries += 1 }
+                await AXQueues.run(pid: v.window.pid) { v.window.setMinimized(true) }
+                try? await Task.sleep(for: .milliseconds(500))
+                if !ListedWindow.current().contains(where: { $0.key == v.window.windowID }) { break }
+            }
+        }
+        if let b = v.before { await AXQueues.run(pid: b.pid) { AXWindow.find(b.key, pid: b.pid, appName: b.appName)?.raise() } }
     }
 
     /// Lies over the icon, or the Dock would spread out every window of the app a moment later.
