@@ -135,10 +135,10 @@ final class DockPicker {
             }
             if let panel { let end = frame.map { panel.local($0, space) } ?? home; panel.tuck { $0 === card ? end : home } }
             // An app busy bringing its window out may not say in time where it is. It is out all the
-            // same, and has to go back, so it starts from where it was and `watchVisit` reads on.
+            // same, and has to go back. `watchVisit` finds out where it is.
             if frame == nil { Log.note("the opened window didn't say where it is") }
-            let frame = frame ?? ListedWindow.current().first { $0.key == window.windowID }?.frame ?? window.frame
-            var new = Visit(window: window, wasMinimized: window.isMinimized, before: before?.key == window.windowID ? nil : before, frame: frame)
+            let place = frame ?? ListedWindow.current().first(where: { $0.key == window.windowID })?.frame ?? .null
+            var new = Visit(window: window, wasMinimized: window.isMinimized, before: before?.key == window.windowID ? nil : before, frame: place)
             new.start = Pointer.location
             visit = new
             watchVisit()
