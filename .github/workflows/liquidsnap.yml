@@ -66,6 +66,11 @@ jobs:
           done
           sleep 5
           limit 20 screencapture -x out/before.png || true
+          # An app without a window by now is stuck. This says where.
+          for app in TextEdit Terminal; do
+            n=$(limit 10 osascript -e "tell application \"System Events\" to count windows of process \"$app\"" 2>/dev/null || echo 0)
+            if [ "$n" = 0 ]; then limit 40 sudo sample $app 2 -mayDie -file out/stuck-$app.txt > /dev/null 2>&1 || true; fi
+          done
 
       - name: Demo, end to end
         timeout-minutes: 5
@@ -105,6 +110,7 @@ jobs:
           status=0
           perl -e 'alarm 290; exec @ARGV' "$bin" --drive-files > out/files.log 2>&1 || status=$?
           cat out/files.log; echo ---; cat out/app-files.log
+          if [ $status != 0 ]; then perl -e 'alarm 40; exec @ARGV' sudo sample $app 2 -mayDie -file out/stuck-LiquidSnap.txt > /dev/null 2>&1 || true; fi
           (sleep 70; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }
           kill $app $extra; sleep 1
