@@ -57,6 +57,16 @@ final class FolderColumns {
 
     /// Where the folders are, asked before a drag begins. During one Finder can take seconds to
     /// answer and then open the folder itself first.
+    /// Never shown. It makes this app known to macOS as one that takes files before the first drag,
+    /// and not in the middle of it: once, in a test on macOS 27, dragging stopped working in every
+    /// app just then.
+    private let introduction: NSWindow = {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1, height: 1), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = DropZone(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return window
+    }()
+
     private var nearby: FinderItem.Nearby?
     private var isGuess = false
     private var press = 0
@@ -531,7 +541,7 @@ final class DropZone: NSView {
     var onDropURLs: ([URL]) -> Void = { _ in }
     override init(frame: NSRect) { super.init(frame: frame); registerForDraggedTypes([.fileURL]) }
     required init?(coder: NSCoder) { nil }
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { accepts(sender) }
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { Log.note("a held file has reached a drop zone"); return accepts(sender) }
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { accepts(sender) }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         onDrop(NSEvent.modifierFlags.contains(.option))
@@ -629,7 +639,7 @@ final class ColumnView: NSView, NSDraggingSource {
         let i = Int(list.convert(p, from: self).y / Self.rowHeight)
         return rows.indices.contains(i) ? .row(i) : .none
     }
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { Log.note("a held file has reached a column"); return draggingUpdated(sender) }
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
         hot = spot(sender)
         onDragOver(hot)
