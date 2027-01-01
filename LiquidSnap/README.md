@@ -34,6 +34,16 @@ to drop into any of its windows (off at first).
 
 Catching screenshots and putting menu bar apps under one arrow are off at first.
 
+## Download
+
+Test versions are under [Releases](https://github.com/rao-rohan/maximize/releases). They aren't checked
+by Apple, so macOS asks before the first start; [TESTING.md](TESTING.md) says what to do, and what is
+worth trying. A new version needs its permissions switched off and on again.
+
+To make one, raise the version in `Support/Info.plist` and push.
+`.github/workflows/liquidsnap-release.yml` builds it, tries that same file on macOS 15, 26 and 27, and
+publishes it only if that works.
+
 ## Setup
 
 Needs Xcode and an Apple Development certificate (Xcode > Settings > Accounts > Manage

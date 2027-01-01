@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests, builds, bundles and signs build/LiquidSnap.app.
 # Set SIGN_IDENTITY to choose a certificate; otherwise the first Apple Development one is used.
+# SIGN_IDENTITY=- signs without one, as the download does. UNIVERSAL=1 builds for Apple silicon and Intel.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,12 +14,14 @@ if [[ -z "$identity" ]]; then
 fi
 
 swift test
-swift build -c release --product LiquidSnap
+options=(-c release)
+if [[ "${UNIVERSAL:-}" == 1 ]]; then options+=(--arch arm64 --arch x86_64); fi
+swift build "${options[@]}" --product LiquidSnap
 app=build/LiquidSnap.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp -R Support/Languages/*.lproj "$app/Contents/Resources/"
-cp "$(swift build -c release --show-bin-path)/LiquidSnap" "$app/Contents/MacOS/"
+cp "$(swift build "${options[@]}" --show-bin-path)/LiquidSnap" "$app/Contents/MacOS/"
 cp Support/Info.plist "$app/Contents/"
 codesign --force --options runtime --entitlements Support/LiquidSnap.entitlements --sign "$identity" "$app"
 codesign --verify --strict "$app"
