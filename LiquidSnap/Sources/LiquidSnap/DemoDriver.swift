@@ -18,8 +18,12 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             if CommandLine.arguments.contains("--drive-settings") { await SettingsPictures.take(); exit(0) }
             if CommandLine.arguments.contains("--drive-prepare") { // Settings for the next copy to start with.
                 var p = Preferences(saved: UserDefaults.standard.data(forKey: "preferences"))
-                p.shortcut = .keys(code: 40, modifiers: Shortcut.control | Shortcut.option | Shortcut.command, label: "⌃⌥⌘K")
-                p.barApps = MenuBar.canPutAway; p.barEdge = "right"; p.dockOnRest = false
+                if CommandLine.arguments.contains("--limits") {
+                    p.shortcut = .doubleTap(.control); p.joinLimit = 2; p.frameName = .never; p.dockOnRest = false
+                } else {
+                    p.shortcut = .keys(code: 40, modifiers: Shortcut.control | Shortcut.option | Shortcut.command, label: "⌃⌥⌘K")
+                    p.barApps = MenuBar.canPutAway; p.barEdge = "right"; p.dockOnRest = false
+                }
                 UserDefaults.standard.set(p.encoded(), forKey: "preferences")
                 exit(0)
             }
@@ -29,7 +33,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 extra?.button?.title = "Tx"
                 return
             }
-            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else { await run() }
+            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else if CommandLine.arguments.contains("--drive-limits") { await limits() } else { await run() }
             print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
             fflush(stdout)
             exit(failures == 0 ? 0 : 1)
@@ -605,6 +609,84 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         check(await cards().isEmpty, "and the drops are gone")
     }
 
+    /// The most windows that may join, a name that never shows, deleting a frame, double-tapping
+    /// Control, and Escape.
+    private func limits() async {
+        _ = started
+        letGoOfModifiers()
+        guard let main = await window(of: "TextEdit"), let second = await window(of: "Terminal"),
+              let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier,
+              let third = await AXQueues.run(pid: finder, { AXWindow.windows(pid: finder, appName: "Finder", minimizedToo: true).filter { $0.windowID != nil } }).first else { check(false, "test setup: three windows"); return }
+        await AXQueues.run(pid: finder) { for w in AXWindow.windows(pid: finder, appName: "Finder") where w.windowID != third.windowID { w.setMinimized(true) }; third.setMinimized(false) }
+        await pause(2500)
+        await place(main, CGRect(x: 180, y: 120, width: 560, height: 480)); await place(second, CGRect(x: 1100, y: 200, width: 560, height: 330))
+        await place(third, CGRect(x: 1060, y: 600, width: 700, height: 340))
+        for w in [main, second, third] { await AXQueues.run(pid: w.pid) { w.raise() } }
+        await pause(800)
+        func join(_ w: AXWindow, to edge: CGRect) async {
+            guard let f = frame(w) else { return }
+            await grab(w)
+            await drag(by: CGPoint(x: edge.maxX + 30 - f.minX, y: edge.minY + 20 - f.minY), seconds: 1.2)
+            await pause(700); await release()
+        }
+        if let m = frame(main) { await join(second, to: m); await pause(2400) }
+        guard let m = frame(main), let s = frame(second), let t = frame(third) else { check(false, "test setup: all on screen"); return }
+        check(abs(s.minX - m.maxX - 10) <= 2, "two may join: \(m) \(s)")
+
+        NSRunningApplication(processIdentifier: finder)?.activate()
+        await pause(600)
+        await join(third, to: s)
+        var note = false
+        let released = clock.now
+        while !note, clock.now - released < .seconds(3) { note = await elements(kAXStaticTextRole).contains { $0.label.contains("no room") }; await pause(100) }
+        check(note, "a third is refused, and a note says so")
+        await pause(1500)
+        check(frame(third).map { abs($0.minX - t.minX) <= 2 && abs($0.minY - t.minY) <= 2 && abs($0.width - t.width) <= 2 } == true, "it goes back to where it was: \(t), \(frame(third) ?? .null)")
+        check(frame(main) == m && frame(second) == s, "and the two stay as they were")
+
+        // A saved frame whose name never shows.
+        let glass = CGPoint(x: m.minX + 60, y: min(m.minY, s.minY) - 5)
+        await move(to: CGPoint(x: 960, y: 980), seconds: 0.3); await pause(500)
+        await move(to: glass, seconds: 0.4); await pause(200)
+        await rightClick(); await pause(900)
+        await type("save"); await pause(250); await key(36); await pause(1200)
+        await type("Quiet"); await key(36); await pause(1800)
+        check(FrameStore().frames.contains { $0.name == "Quiet" }, "saved: \(FrameStore().frames.map(\.name))")
+        await move(to: CGPoint(x: 960, y: 980), seconds: 0.3); await pause(900)
+        await move(to: glass, seconds: 0.4); await pause(1500)
+        let shown = await buttons().map(\.label)
+        check(!shown.contains { $0.hasPrefix("Quiet") }, "set to never, pointing at the glass doesn't show the name: \(shown)")
+
+        // Deleting it at the edge.
+        await move(to: CGPoint(x: 300, y: 560), seconds: 0.3)
+        await move(to: CGPoint(x: 0, y: 560), seconds: 0.4); await pause(1600)
+        if let b = await buttonNamed("Quiet") {
+            await move(to: CGPoint(x: b.midX, y: b.midY), seconds: 0.4); await pause(300)
+            await rightClick(); await pause(900)
+            await type("dele"); await pause(250); await key(36); await pause(1500)
+            check(!FrameStore().frames.contains { $0.name == "Quiet" }, "Delete removes it")
+            check(await buttonNamed("Quiet") == nil, "from the edge as well")
+        } else { check(false, "the frame is at the edge: \(await buttons().map(\.label))") }
+        check(frame(main) == m && frame(second) == s, "its windows stay as they were")
+        await move(to: CGPoint(x: 1300, y: 760), seconds: 0.4); await pause(1500)
+
+        // Control instead of Option.
+        guard let dock = DockIcons.pid, let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Finder", dock: dock) }) else { check(false, "test setup: Finder in the Dock"); return }
+        await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.5); await pause(900)
+        await doubleTap(); await pause(1500)
+        check(await cards().isEmpty, "set to Control, Option does nothing")
+        await doubleTap(59, .maskControl); letGoOfModifiers(); await pause(1800)
+        let all = await cards().filter(\.shown)
+        check(all.count > 1, "double-tapping Control shows the windows: \(all.map(\.label))")
+        guard all.count > 1 else { return }
+        await type("zzz"); await pause(900)
+        check(await cards().filter(\.shown).isEmpty, "typing what no window is called leaves none")
+        await key(53); await pause(1200)
+        check(await cards().filter(\.shown).count == all.count, "Escape clears the typing")
+        await key(53); await pause(1500)
+        check(await cards().isEmpty, "and pressed again closes the drops")
+    }
+
     /// Recorded keys instead of a double-tap, pausing, and the drip at the side of the screen.
     private func shortcutAndPause() async {
         guard let dock = DockIcons.pid, let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Finder", dock: dock) }) else { check(false, "test setup: Finder in the Dock"); return }
@@ -1012,12 +1094,12 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         return small.min { a, b in a.minX < b.minX }
     }
 
-    private func doubleTap() async {
+    private func doubleTap(_ key: CGKeyCode = 58, _ flag: CGEventFlags = .maskAlternate) async {
         for _ in 0..<2 {
             for down in [true, false] {
-                let e = CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: down)
+                let e = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
                 e?.type = .flagsChanged
-                e?.flags = down ? .maskAlternate : []
+                e?.flags = down ? flag : []
                 e?.post(tap: .cghidEventTap)
                 await pause(60)
             }
