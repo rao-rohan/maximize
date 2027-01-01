@@ -23,6 +23,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp -R Support/Languages/*.lproj "$app/Contents/Resources/"
 cp "$(swift build "${options[@]}" --show-bin-path)/LiquidSnap" "$app/Contents/MacOS/"
 cp Support/Info.plist "$app/Contents/"
+swift scripts/make-icon.swift build/AppIcon.iconset
+iconutil --convert icns --output "$app/Contents/Resources/AppIcon.icns" build/AppIcon.iconset
 codesign --force --options runtime --entitlements Support/LiquidSnap.entitlements --sign "$identity" "$app"
 codesign --verify --strict "$app"
 echo "Built $app"

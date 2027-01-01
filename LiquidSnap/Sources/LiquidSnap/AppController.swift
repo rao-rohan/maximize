@@ -76,6 +76,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         item.isVisible = true
         statusItem = item
         menuBar.apps.ownItem = item
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        Log.note("LiquidSnap \(version) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString), accessibility \(AXIsProcessTrusted()), screen recording \(CGPreflightScreenCaptureAccess())")
         let isNew = !UserDefaults.standard.bool(forKey: "welcomed")
         UserDefaults.standard.set(true, forKey: "welcomed")
         if isNew, !UserDefaults.standard.bool(forKey: "skipWelcome") { showWelcome() }
@@ -87,6 +89,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         guard !started else { return }
         if AXIsProcessTrusted() {
             started = true
+            Log.note("accessibility is allowed")
             coordinator.start()
             startMorphs()
             if !CGPreflightScreenCaptureAccess(), welcomeWindow?.isVisible != true { CGRequestScreenCaptureAccess() }
@@ -243,6 +246,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         window.styleMask = style
         window.isReleasedWhenClosed = false
         window.delegate = self
+        // SwiftUI sizes the window only later, which would leave it off to the side of a small screen.
+        if let view = window.contentViewController?.view { window.setContentSize(view.fittingSize) }
         window.center()
         return window
     }

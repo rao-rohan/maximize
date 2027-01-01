@@ -34,11 +34,14 @@ jobs:
           # The automated runs move windows and delete files. They must not be in what people get.
           # The app itself knows the word "--drive", so this looks for the names of the runs.
           if strings - "$bin" | grep -e "--drive-"; then echo "::error::The test drivers are in the app"; exit 1; fi
+          cp build/AppIcon.iconset/icon_512x512.png .
           mkdir -p dist
           ditto -c -k --keepParent build/LiquidSnap.app "dist/LiquidSnap-${{ steps.version.outputs.version }}.zip"
           cd dist; shasum -a 256 *.zip | tee SHA256.txt
       - uses: actions/upload-artifact@v4
         with: { name: download, path: LiquidSnap/dist, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: icon, path: LiquidSnap/icon_512x512.png }
 
   try:
     needs: build
@@ -68,6 +71,7 @@ jobs:
           screencapture -x out/first-start.png || true
           pid=$(pgrep -f /Applications/LiquidSnap.app/Contents/MacOS/LiquidSnap) || { echo "::error::It isn't running"; ls ~/Library/Logs/DiagnosticReports; exit 1; }
           cat ~/Library/Logs/LiquidSnap.log
+          swift scripts/first-window.swift $pid
           kill $pid; sleep 2
           # The next step starts it again, without the questions of a first start.
           killall UserNotificationCenter 2>/dev/null || true
