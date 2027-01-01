@@ -1,6 +1,6 @@
 # Feature parity checklist
 
-Target: the public feature list and guides at morphglass.app (version 1.1.3, read 1 January 2027).
+Target: the public feature list and guides at morphglass.app (version 1.1.3, read 1 January 2027, home page, changelog and privacy page checked again that evening).
 Behaviour only: no names, artwork, wording or code are taken from it.
 
 - **tested**: an automated run used it on a real macOS desktop and checked the result, on macOS 27
@@ -104,6 +104,6 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Open at login | tested: macOS lists it after the switch in settings is turned on, and no longer after it is off. No run has logged out and in |
 | Name of the needed permission on macOS 27 and 27.3 | built from their guide, in English only |
 | New features marked New after an update | left out: there has been no update |
-| Joining windows switched off at first | differs: on here, since it is this app's main purpose |
+| Joining windows switched off at first | differs on purpose: on here, since it is this app's main purpose (confirmed by the owner) |
 | Licence keys, purchase | left out: this app isn't sold |
-| Update check | left out: the brief says no network access |
+| Update check | left out on purpose: no network access (confirmed by the owner) |
