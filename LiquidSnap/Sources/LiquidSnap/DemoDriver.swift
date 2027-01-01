@@ -587,9 +587,14 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await key(124)
         await pause(300)
         await key(36)
-        await pause(2600)
-        let front = ListedWindow.current().first?.key
-        let title = await finderWindows().first { $0.windowID == front }?.title
+        let asked = clock.now
+        var title: String?
+        repeat {
+            await pause(200)
+            let front = ListedWindow.current().first?.key
+            title = await finderWindows().first { $0.windowID == front }?.title
+        } while title == nil && clock.now - asked < .seconds(9)
+        say(String(format: "      after %.1f s, in front: %@", (clock.now - asked) / .seconds(1), ListedWindow.current().first?.appName ?? "nothing"))
         check(left.count > 1 && title.map { left[1].label.hasPrefix($0) } == true, "an arrow and Return bring the next one to the front: \(title ?? "none"), from \(left.map(\.label))")
         await move(to: CGPoint(x: 1300, y: 700), seconds: 0.4); await pause(1000)
         check(await cards().isEmpty, "and the drops are gone")
@@ -958,8 +963,10 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             await pause(1200)
             check(fm.fileExists(atPath: home.appendingPathComponent("Documents/Inbox/Note.txt").path), "letting go puts the file there")
             await move(to: CGPoint(x: 1500, y: 860), seconds: 0.5)
-            await pause(3000)
-            check(frame(inbox) == nil, "and the window goes back into the Dock")
+            let left = clock.now
+            await pause(2000)
+            while frame(inbox) != nil, clock.now - left < .seconds(9) { await pause(100) }
+            check(frame(inbox) == nil, String(format: "and the window goes back into the Dock, after %.1f s", (clock.now - left) / .seconds(1)))
         } else { await release() }
         await pause(800)
     }

@@ -36,7 +36,7 @@ final class FolderColumns {
         let view: ColumnView
         var rows: [Row] = []
         var isSearch = false
-        /// The folder just made here. Until the file moves off New Folder, letting go puts it in this one.
+        /// The folder just made here. Until the file passes over a row, letting go puts it in this one.
         var made: URL?
         init(folder: URL, drop: Drop, view: ColumnView) { self.folder = folder; self.drop = drop; self.view = view }
     }
@@ -284,7 +284,7 @@ final class FolderColumns {
         case .footer: target = column.made == nil ? .newFolder(level) : nil
         case .none: target = nil
         }
-        if spot != .footer { column.made = nil }
+        if case .row = spot { column.made = nil }
         guard naming == nil || target != .newFolder(level) else { return }
         // Called again and again while the pointer is over the column, even when it is still.
         guard case .open(let t)? = steer.update(on: target, at: ProcessInfo.processInfo.systemUptime) else { return }
@@ -310,7 +310,7 @@ final class FolderColumns {
     private func put(_ spot: ColumnView.Spot, _ column: Column, copy: Bool) {
         var folder = column.folder
         if case .row(let i) = spot { folder = column.rows[i].url }
-        else if spot == .footer, let made = column.made { folder = made }
+        else if let made = column.made { folder = made } // On New Folder, or in the gap above it.
         else if column.isSearch { return }
         place(in: folder, copy: copy)
     }
