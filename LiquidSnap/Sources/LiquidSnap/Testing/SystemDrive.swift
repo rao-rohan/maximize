@@ -105,10 +105,11 @@ extension DemoDriver {
         let said = await rest(on: .nowPlaying) ?? []
         check(said.contains { $0.contains("Tide") }, "resting there names the song: \(said)")
         guard let button = await control(["Pause", "Play"]) else { check(false, "it can be paused: \(await buttons().map(\.label))"); return }
-        let label = await buttons().map(\.label)
+        let wasPlaying = await control(["Pause"]) != nil, other = wasPlaying ? "Play" : "Pause"
         await click(button)
-        await pause(2500)
-        check(await buttons().map(\.label) != label, "the button pauses or plays: \(label) then \(await buttons().map(\.label))")
+        check(await becomes(within: 2000) { await control([other]) != nil }, "the button answers at once: now \(await buttons().map(\.label))")
+        await pause(8000) // By now it shows what Music says itself.
+        check(await control([other]) != nil, "and Music did it: \(await buttons().map(\.label))")
     }
 
     private func meeting() async {

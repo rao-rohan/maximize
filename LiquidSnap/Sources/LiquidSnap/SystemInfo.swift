@@ -188,11 +188,25 @@ final class SystemInfo: NSObject, CLLocationManagerDelegate {
 
     // MARK: Music
 
+    /// The song as it was asked to be. A player can take seconds to follow, so this is shown until it
+    /// has, and then what it says itself.
+    private var asked: Scripts.Song?
+
     private func song() async -> [InfoLine] {
-        guard let s = await Scripts.song() else { return [] }
+        let playing = if let asked { asked } else { await Scripts.song() }
+        guard let s = playing else { return [] }
         let left = Duration.seconds(s.left).formatted(.time(pattern: .minuteSecond))
         return [InfoLine(text: s.title, detail: (s.artist.isEmpty ? "" : s.artist + "  ") + "−\(left)", button: s.isPlaying ? String(localized: "Pause") : String(localized: "Play")) { [weak self] in
-            Task { @MainActor in await Scripts.playPause(s); self?.onChange() }
+            guard let self, asked == nil else { return } // The last press is still on its way.
+            var next = s
+            next.isPlaying.toggle()
+            asked = next
+            onChange()
+            Task { @MainActor in
+                await Scripts.set(s, playing: next.isPlaying)
+                self.asked = nil
+                self.onChange()
+            }
         }]
     }
 }

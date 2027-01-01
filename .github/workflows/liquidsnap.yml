@@ -285,7 +285,7 @@ jobs:
           killall ControlCenter || true
           say -o /tmp/tide.aiff "$(printf 'The tide goes out, and the tide comes in, and the boats go up and down, and nobody minds the rain. %.0s' {1..16})"
           afconvert -f m4af -d aac /tmp/tide.aiff /tmp/Tide.m4a
-          screencapture -v -V 130 -x out/system.mov & recorder=$!
+          screencapture -v -V 140 -x out/system.mov & recorder=$!
           perl -e 'alarm 20; exec @ARGV' open $app --args -skipWelcome 1 -showSettings 1
           sleep 5
           status=0

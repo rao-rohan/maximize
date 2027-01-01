@@ -21,16 +21,16 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Move one, the rest follow live | tested |
 | Click one, all come forward | tested |
 | Drag the glass between two, or around them all | tested |
-| However fast the hand, they stay together | test written, not run yet |
-| Hold Command and drag one away: freed, old size back; let go too soon, it goes back | test written, not run yet |
+| However fast the hand, they stay together | tested |
+| Hold Command and drag one away: freed, old size back; let go too soon, it goes back | tested |
 | To another display, all together | unit tests only: the test Macs have one display |
-| Beside the system's tiling and other window managers | test written, not run yet |
+| Beside the system's tiling and other window managers | tested |
 | Double-click the glass to part them | tested |
 | No room: the window goes back, and a note says so | tested |
 | Limit on the number of windows, by screen size or fixed | tested with a fixed limit; by screen size has unit tests |
 | Melt into the Dock and pour back from its icon, together or alone | tested |
 | Layouts: Columns | tested |
-| Layouts stay open to try another, until Escape or a click elsewhere | test written, not run yet |
+| Layouts stay open to try another, until Escape or a click elsewhere | tested |
 | Layouts: Grid, Main + stack, Bento | tested with three windows |
 | Save a frame, open it from the edge | tested |
 | Open a frame from the menu or settings; rename, update, delete; apps that were quit or are missing | tested: opening from the edge, with an app that had quit and with one that isn't installed; rename, update, delete |
@@ -54,8 +54,8 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | New folder; Option copies | tested |
 | Shortcut on a folder: keys and going through it | tested |
 | Quick Look; dragging a file out of the columns | tested |
-| Editing a file inside the columns; the result and Undo show there | test written, not run yet |
-| Under another app's see-through window | test written, not run yet |
+| Editing a file inside the columns; the result and Undo show there | tested |
+| Under another app's see-through window | tested |
 | Columns slide over to make room; the file in hand stays small | built; to be judged by eye |
 
 ## Quick file edits
@@ -98,7 +98,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Double-tap Option; recorded keys | tested |
 | Double-tap Control or Command | tested with Command. Control works the same way, but macOS uses it for Dictation |
 | Pause and resume | tested |
-| The menu says how to try each thing | test written, not run yet |
+| The menu says how to try each thing | tested |
 | Six looks, three before macOS 26 | built; pictures of the settings looked at |
 | Settings, nine languages, welcome guide | pictures looked at in English, German and Japanese. Translations not checked by native speakers |
 | Open at login | tested: macOS lists it after the switch in settings is turned on, and no longer after it is off. No run has logged out and in |
