@@ -1,0 +1,46 @@
+name: LiquidSnap probe
+on:
+  push:
+    paths: [".github/workflows/liquidsnap-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [xcode-27, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: LiquidSnap
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        timeout-minutes: 7
+        run: |
+          mkdir -p out; log="$PWD/out/probe.log"
+          limit() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' "$t" "$@"; }
+          app=/Applications/MoreProbe.app; mkdir -p $app/Contents/MacOS
+          swiftc ../.github/more-probe.swift -o $app/Contents/MacOS/LiquidSnap
+          cp Support/Info.plist $app/Contents/; plutil -replace CFBundleIdentifier -string com.example.moreprobe $app/Contents/Info.plist
+          codesign -s - -f --options runtime --entitlements Support/LiquidSnap.entitlements $app
+          limit 30 open $app --args "$log"; sleep 15; screencapture -x out/calendar.png
+          osascript -e 'tell application "System Events" to get {name, role description of windows} of (processes whose visible is true or name contains "Notification")' || true
+          # Who shows the question, and its buttons.
+          limit 20 osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to get name of buttons of window 1' || true
+          limit 20 osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click (first button of window 1 whose name contains "Full" or name contains "Allow")' || true
+          sleep 3; screencapture -x out/calendar-after.png
+          # A song, as people have it.
+          say -o /tmp/Song.aiff "one two three four five six seven eight nine ten, and the tide goes out again" ; afconvert -f m4af -d aac /tmp/Song.aiff /tmp/Song.m4a
+          limit 40 open -a Music /tmp/Song.m4a || true; sleep 15; screencapture -x out/music.png
+          limit 20 osascript -e 'tell application "Music" to get {name of current track, player state}' || true
+          defaults -currentHost write com.apple.controlcenter Sound -int 18; defaults -currentHost write com.apple.controlcenter NowPlaying -int 18; killall ControlCenter; sleep 5; screencapture -x out/bar.png
+          system_profiler SPAudioDataType | head -30
+          cat out/probe.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-${{ matrix.os }}
+          path: LiquidSnap/out
