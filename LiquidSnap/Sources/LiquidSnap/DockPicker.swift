@@ -363,9 +363,8 @@ final class DockPicker {
         for card in cards {
             guard let key = card.choice.key else { continue }
             Task { @MainActor in
-                if let image = try? await WindowCapture.thumbnail(key, fitting: Self.cardSize, scale: screen.backingScaleFactor, in: content) {
-                    card.view.show(image)
-                }
+                do { card.view.show(try await WindowCapture.thumbnail(key, fitting: Self.cardSize, scale: screen.backingScaleFactor, in: content)) }
+                catch { Log.note("no picture of a window\(card.choice.note == nil ? "" : " that isn't here"): \((error as NSError).domain) \((error as NSError).code)") }
             }
         }
     }

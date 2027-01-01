@@ -624,7 +624,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         check(await buttonNamed("Evening") == nil, "or show only when pointing")
 
         // Every layout with two, then with a third window.
-        var stayed = true, left = true
+        var stayed = true, closed = true
         func choose(_ name: String) async -> Bool {
             await move(to: CGPoint(x: 1300, y: 960), seconds: 0.3); await pause(700)
             await move(to: onGlass(), seconds: 0.4); await pause(1300)
@@ -639,9 +639,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             // And until they have come to rest.
             var last = places()
             for _ in 0..<10 { await pause(700); let now = places(); if now == last { break }; last = now }
-            stayed = stayed && (await buttonNamed(name)) != nil
+            if await buttonNamed(name) == nil { stayed = false }
             await key(53)
-            left = await becomes { await buttonNamed(name) == nil } && left
+            if await !becomes({ await buttonNamed(name) == nil }) { closed = false }
             return true
         }
         check(await choose("Columns") && frame(second).flatMap { s in frame(main).map { abs($0.minY - s.minY) <= 2 && !$0.intersects(s) } } == true, "above and below become side by side")
@@ -671,7 +671,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 seen.append(t)
             }
             check(Set(seen.map { "\($0)" }).count >= 3, "and they differ")
-            check(stayed && left, "the layouts stay open to try another, until Escape: \(stayed) \(left)")
+            check(stayed && closed, "the layouts stay open to try another, until Escape: \(stayed) \(closed)")
             command = true
             if frame(third) != nil {
                 await grab(third)

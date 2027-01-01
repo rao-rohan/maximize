@@ -157,9 +157,11 @@ extension DemoDriver {
         let made = folder.appendingPathComponent("Sketch copy.png")
         await move(to: CGPoint(x: sketch.midX, y: sketch.midY), seconds: 0.3); await pause(400)
         await doubleTap(); await pause(1500)
-        check(await buttonNamed("Make Smaller") != nil && buttonNamed("Plan.txt") != nil, "double-tapping Option on a file in a column opens its edits beside it: \(await buttons().map(\.label))")
+        var tool = await buttonNamed("Make Smaller"), row = await buttonNamed("Plan.txt")
+        check(tool != nil && row != nil, "double-tapping Option on a file in a column opens its edits beside it: \(await buttons().map(\.label))")
         await key(53); await pause(1000)
-        check(await buttonNamed("Make Smaller") == nil && buttonNamed("Plan.txt") != nil, "Escape closes the edits and leaves the columns")
+        tool = await buttonNamed("Make Smaller"); row = await buttonNamed("Plan.txt")
+        check(tool == nil && row != nil, "Escape closes the edits and leaves the columns")
         await doubleTap(); await pause(1500)
         await type("dup"); await pause(500); await key(36)
         check(await appears(made), "an edit there makes its file")
@@ -168,7 +170,10 @@ extension DemoDriver {
             await click(undo)
             let isGone = await becomes { !FileManager.default.fileExists(atPath: made.path) }
             check(isGone, "Undo takes it away again")
-            let isOut = await becomes { await buttonNamed("Sketch copy.png") == nil && buttonNamed("Plan.txt") != nil }
+            let isOut = await becomes {
+                let copy = await buttonNamed("Sketch copy.png"), other = await buttonNamed("Plan.txt")
+                return copy == nil && other != nil
+            }
             check(isOut, "also from the column, which stays: \(await buttons().map(\.label))")
         } else { check(false, "the note offers Undo") }
         if let plan = await buttonNamed("Plan.txt") { await move(to: CGPoint(x: plan.midX, y: plan.midY), seconds: 0.4) }
