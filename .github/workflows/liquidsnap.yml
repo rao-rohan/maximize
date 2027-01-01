@@ -14,7 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-26-intel, macos-15-intel]
+        # GitHub names its macOS 27 machines after their Xcode.
+        os: [xcode-27, macos-26, macos-26-intel, macos-15-intel]
     name: e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35

@@ -1,0 +1,37 @@
+name: LiquidSnap menu bar probe
+on:
+  push:
+    paths: ["LiquidSnap/scripts/bar-probe.swift", ".github/workflows/liquidsnap-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [xcode-27, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: LiquidSnap
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        timeout-minutes: 6
+        run: |
+          sw_vers; mkdir -p out
+          swiftc scripts/bar-probe.swift -o /tmp/bar-probe
+          app=/tmp/BarProbe.app; mkdir -p $app/Contents/MacOS; cp /tmp/bar-probe $app/Contents/MacOS/BarProbe
+          plutil -create xml1 $app/Contents/Info.plist
+          for kv in CFBundleIdentifier=com.example.barprobe CFBundleName=BarProbe CFBundleExecutable=BarProbe CFBundlePackageType=APPL; do plutil -insert "${kv%%=*}" -string "${kv#*=}" $app/Contents/Info.plist; done
+          plutil -insert LSUIElement -bool true $app/Contents/Info.plist
+          codesign -s - -f $app
+          perl -e 'alarm 30; exec @ARGV' open $app --args app; sleep 8
+          perl -e 'alarm 90; exec @ARGV' /tmp/bar-probe study out 2>&1 | tee out/probe.log
+          ps ax | grep -i "MenuBarAgent\|ControlCenter" | grep -v grep || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-${{ matrix.os }}
+          path: LiquidSnap/out
