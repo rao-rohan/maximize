@@ -5,6 +5,8 @@ Behaviour only: no names, artwork, wording or code are taken from it.
 
 - **tested**: an automated run used it on a real macOS desktop and checked the result. Most run on
   macOS 26 (Apple silicon) and macOS 15 (Intel).
+  Not on macOS 26 on Intel: on GitHub's machines of that kind macOS's icon service hangs and even
+  TextEdit opens no window, so only the edits that need no window are tested there.
 - **built**: the code is there and compiles, but no run has used it, for the reason given or because no test exists yet.
 - **missing**: not there.
 - **left out**: on purpose.
@@ -15,7 +17,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Feature | Status |
 |---|---|
 | Beside, under; bridge; break by moving on | tested |
-| Above another window | built |
+| Above another window | tested |
 | Move one, the rest follow live | tested |
 | Click one, all come forward | tested |
 | Drag the glass between two, or around them all | tested |
@@ -25,17 +27,17 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Limit on the number of windows, by screen size or fixed | built |
 | Melt into the Dock and pour back from its icon, together or alone | tested |
 | Layouts: Columns | tested |
-| Layouts: Grid, Main + stack, Bento | built (the arithmetic has unit tests) |
+| Layouts: Grid, Main + stack, Bento | tested with three windows |
 | Save a frame, open it from the edge | tested |
-| Open a frame from the menu or settings; rename, update, delete; apps that were quit or are missing | built |
-| Frame name on the glass: when pointing, always, never | built |
+| Open a frame from the menu or settings; rename, update, delete; apps that were quit or are missing | tested: opening from the edge with an app that had quit, rename, update. Built: delete, apps that are missing |
+| Frame name on the glass: when pointing, always, never | tested: when pointing, always. Built: never |
 
 ## Find a window
 | Feature | Status |
 |---|---|
 | Rest on a Dock app: its windows come out, minimized ones too | tested |
 | Type to filter; click brings a window forward | tested |
-| Arrows, Return, Command-W, Escape | built |
+| Arrows, Return, Command-W, Escape | tested, except Escape |
 | Windows on other desktops and in full screen | built (the test Macs have one desktop) |
 | Drop a file into any window, which then goes back into the Dock | tested |
 
@@ -45,7 +47,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Columns while dragging, any depth; undo note | tested |
 | Remembers places; type to jump | tested |
 | Folders in the Dock and the sidebar | tested |
-| New folder; Option copies | built |
+| New folder; Option copies | tested |
 | Shortcut on a folder: keys and going through it | tested |
 | Quick Look; dragging a file out of the columns | built |
 

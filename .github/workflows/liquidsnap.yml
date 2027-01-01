@@ -17,7 +17,7 @@ jobs:
         os: [macos-26, macos-26-intel, macos-15-intel]
     name: e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: LiquidSnap
@@ -40,16 +40,18 @@ jobs:
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
             "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture','kTCCServicePostEvent')"
       - name: The system's icon service answers
-        timeout-minutes: 22
+        id: icons
+        timeout-minutes: 8
         run: |
-          # On the macOS 26 Intel machines it doesn't for the first ten minutes or more, and until
-          # then no app can open a window. Restarting it doesn't help, so this waits.
+          # On GitHub's macOS 26 Intel machines it doesn't, not within 20 minutes nor after being
+          # restarted, and no app, Apple's own included, can reliably open a window there. The job
+          # then fails here, and the steps that need windows don't run.
           swiftc scripts/icon-probe.swift -o /tmp/icon-probe
           start=$SECONDS
           while ! perl -e 'alarm 60; exec @ARGV' /tmp/icon-probe; do
             echo "no answer after $((SECONDS - start)) s"
             if [ ! -e /tmp/sampled ]; then touch /tmp/sampled; mkdir -p out; perl -e 'alarm 40; exec @ARGV' sudo sample iconservicesd 2 -mayDie -file out/stuck-iconservicesd.txt > /dev/null 2>&1 || true; fi
-            if [ $((SECONDS - start)) -gt 1200 ]; then echo "::warning::This Mac's icon service never answered, so apps can't open windows on it"; exit 0; fi
+            if [ $((SECONDS - start)) -gt 240 ]; then echo "::error::This Mac's icon service never answered, so apps can't open windows on it. Nothing that needs a window was tested."; exit 1; fi
             sleep 5
           done
           echo "answered after $((SECONDS - start)) s"
@@ -113,7 +115,7 @@ jobs:
           perl -e 'alarm 200; exec @ARGV' "$(swift build -c release --show-bin-path)/LiquidSnap" --drive-edits 2>&1 | tee out/edits.log
           grep -q "EDITS PASSED" out/edits.log
       - name: Files and edges, end to end
-        if: always()
+        if: always() && steps.icons.outcome == 'success'
         timeout-minutes: 9
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
@@ -133,7 +135,7 @@ jobs:
           echo "screenshot location afterwards: $(defaults read com.apple.screencapture location 2>&1)"
           exit $status
       - name: The rest of joining windows
-        if: always()
+        if: always() && steps.icons.outcome == 'success'
         timeout-minutes: 5
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
@@ -154,7 +156,7 @@ jobs:
           defaults delete LiquidSnap preferences
           exit $status
       - name: Layouts, frames and keys
-        if: always()
+        if: always() && steps.icons.outcome == 'success'
         timeout-minutes: 6
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
