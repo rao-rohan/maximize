@@ -439,6 +439,7 @@ final class DockPicker {
         var end = home
         switch card.choice.place {
         case .here(let window):
+            let before = NSWorkspace.shared.frontmostApplication?.processIdentifier
             Task { @MainActor in
                 let frame = await AXQueues.run(pid: window.pid) { () -> CGRect? in
                     if window.isMinimized { window.setMinimized(false) }
@@ -447,6 +448,14 @@ final class DockPicker {
                 }
                 if let frame { end = panel.local(frame, space) }
                 panel.tuck { $0 === card ? end : home }
+                // An app whose window is still on its way out of the Dock can miss being brought to
+                // the front. Asks again, unless another app has been chosen since.
+                for _ in 0..<6 {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard let before, before != window.pid, NSWorkspace.shared.frontmostApplication?.processIdentifier == before else { return }
+                    Log.note("the chosen window's app wasn't in front; asking again")
+                    await AXQueues.run(pid: window.pid) { window.raise() }
+                }
             }
         case .elsewhere(let item):
             let pid = pid
