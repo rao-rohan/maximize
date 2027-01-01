@@ -149,13 +149,18 @@ final class DockPicker {
                 // Read again each time: on its way out of the Dock a window can give another frame.
                 if let now = ListedWindow.current().first(where: { $0.key == v.window.windowID })?.frame { v.frame = now }
                 if v.frame.contains(Pointer.location) { v.leftAt = nil; v.entered = true }
-                // The file is still over the Dock's cards at first, so it gets time to arrive.
-                else if v.leftAt == nil { v.leftAt = now + (v.entered ? 0 : 1.5) }
+                else if v.leftAt == nil { v.leftAt = now }
                 self.visit = v
-                guard let left = v.leftAt, now - left > 0.7 else { continue }
+                // The file is still over the Dock's cards at first, so it gets time to arrive.
+                let patience = self.holding && !v.entered ? 6 : 0.7
+                guard let left = v.leftAt, now - left > patience else { continue }
                 self.visit = nil
                 if v.wasMinimized {
-                    for _ in 0..<5 { // An app that is still taking the file can miss it.
+                    // An app that is still taking the file can miss it, and Finder does nothing
+                    // about it until the drag is over.
+                    var tries = 0
+                    while tries < 8 {
+                        if !self.holding { tries += 1 }
                         await AXQueues.run(pid: v.window.pid) { v.window.setMinimized(true) }
                         try? await Task.sleep(for: .milliseconds(500))
                         if !ListedWindow.current().contains(where: { $0.key == v.window.windowID }) { break }
@@ -439,7 +444,7 @@ final class DockPicker {
         var end = home
         switch card.choice.place {
         case .here(let window):
-            let before = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let before = ListedWindow.current().first?.key
             Task { @MainActor in
                 let frame = await AXQueues.run(pid: window.pid) { () -> CGRect? in
                     if window.isMinimized { window.setMinimized(false) }
@@ -448,12 +453,13 @@ final class DockPicker {
                 }
                 if let frame { end = panel.local(frame, space) }
                 panel.tuck { $0 === card ? end : home }
-                // An app whose window is still on its way out of the Dock can miss being brought to
-                // the front. Asks again, unless another app has been chosen since.
+                // A window still on its way out of the Dock can end up under the one that was in
+                // front. Asks again, unless another window has come to the front since.
                 for _ in 0..<6 {
                     try? await Task.sleep(for: .milliseconds(300))
-                    guard let before, before != window.pid, NSWorkspace.shared.frontmostApplication?.processIdentifier == before else { return }
-                    Log.note("the chosen window's app wasn't in front; asking again")
+                    guard let id = window.windowID, let before, before != id, let front = ListedWindow.current().first?.key, front != id else { return }
+                    guard front == before else { return }
+                    Log.note("the chosen window wasn't in front; asking again")
                     await AXQueues.run(pid: window.pid) { window.raise() }
                 }
             }
