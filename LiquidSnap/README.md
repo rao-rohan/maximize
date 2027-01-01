@@ -110,6 +110,9 @@ Those Macs have one display at 1x and 60 Hz, so Retina, 120 Hz and several displ
 - On macOS 15 the system never returns a picture of a minimized window, so
   the Dock previews show how it last looked there, or the app's icon if it was never shown before.
   macOS 26 and 27 return them.
+- Once in about 24 automated runs, on macOS 27, dragging files stopped working in every app after the
+  first drag onto a folder, until LiquidSnap was started again. The app now introduces itself to macOS
+  as a drop target at launch instead of during that drag. That is the likely cause, not a proven one.
 - Double-tapping Control is also macOS's shortcut for Dictation. Choosing it here means switching
   that off in System Settings > Keyboard.
 - Melting needs the Dock at the bottom and showing.
