@@ -277,6 +277,8 @@ final class DockPicker {
         Task { @MainActor in
             let app = await AXQueues.run(pid: dock) { DockIcons.app(at: p, dock: dock) }
             asking = false
+            // The Dock can take long enough to answer that the pointer has left it.
+            let app = isNearDock(Pointer.location) ? app : nil
             hovered = app
             if holding, let app { raiseBead(app) } else { dropBead() }
             rest()
