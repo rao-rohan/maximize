@@ -72,7 +72,8 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Rest on sound: where it plays, switching to another output and back | tested on 27 and 26 (the macOS 15 Mac has one output) |
 | Rest on the song: its name, pause and play | tested with Music |
 | Next meeting, after allowing the calendar | tested |
-| Rest on battery, AirPods, Wi-Fi; Spotify | built (the test Macs have none of these) |
+| Rest on battery, AirPods | the reading of macOS's reports is unit tested on made-up ones; no test Mac has either |
+| Rest on Wi-Fi; the song in Spotify | built (the test Macs have neither) |
 
 ## Screen edge
 | Feature | Status |

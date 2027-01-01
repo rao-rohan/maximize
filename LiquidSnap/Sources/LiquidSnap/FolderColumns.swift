@@ -45,7 +45,10 @@ final class FolderColumns {
 
     func pressed(_ p: CGPoint) {
         hover.reset(); under = nil
-        if panel != nil, !region.contains(p) { close() }
+        if panel != nil {
+            if region.contains(p) { nearby = nil; return }
+            close()
+        }
         look(around: p)
     }
 

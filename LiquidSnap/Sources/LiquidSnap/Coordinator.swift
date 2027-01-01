@@ -96,7 +96,7 @@ final class Coordinator {
         log("reduce motion \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion), rim \(stages.values.allSatisfy { $0.rim != nil })")
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
             let type = event.type, option = event.modifierFlags.contains(.option)
-            MainActor.assumeIsolated { self?.mouse(type, option: option) }
+            MainActor.assumeIsolated { self?.mouse(type, at: Pointer.location(of: event), option: option) }
         } as Any)
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask), code = event.keyCode
@@ -252,9 +252,8 @@ final class Coordinator {
         catchUp()
     }
 
-    private func mouse(_ type: NSEvent.EventType, option: Bool) {
+    private func mouse(_ type: NSEvent.EventType, at point: CGPoint, option: Bool) {
         guard isEnabled else { drag = nil; missed = nil; return }
-        let point = space.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
         if busy {
             drag = nil
             if type == .leftMouseDown { missed = ListedWindow.current().first { $0.frame.contains(point) }.map { ($0, point, option) } }
@@ -541,10 +540,18 @@ final class Coordinator {
             guard let window = windows[key] else { return nil }
             let original = box.actual[key] ?? frame
             return Task {
-                await AXQueues.run(pid: window.pid) {
-                    let result = FrameApplier.apply(target: frame, original: original, visible: visible, to: window)
-                    return (key, result.actual)
+                func move() async -> ApplyResult {
+                    await AXQueues.run(pid: window.pid) { FrameApplier.apply(target: frame, original: original, visible: visible, to: window) }
                 }
+                var result = await move()
+                if result.error == .timedOut {
+                    // Once more, for an app that was only busy. One that has frozen costs the same
+                    // short wait again, and no more.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    result = await move()
+                    Log.note("asked a busy app again, \(result.error == nil ? "and it answered" : "without an answer")")
+                }
+                return (key, result.actual)
             }
         }
         for task in tasks {

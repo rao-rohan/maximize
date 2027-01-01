@@ -20,7 +20,7 @@ final class DividerPanel: NSPanel {
         override func resetCursorRects() { addCursorRect(bounds, cursor: cursor) }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {
-            start = NSEvent.mouseLocation; dragging = false
+            start = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation; dragging = false
             if event.clickCount == 2 { actions.doubleClick() }
         }
         override func mouseDragged(with event: NSEvent) {

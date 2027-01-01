@@ -20,6 +20,7 @@ enum EditCheck {
         defer { try? FileManager.default.removeItem(at: dir) }
         await attempt("photos") { try await photos(dir) }
         await attempt("subject") { try subject(dir) }
+        await attempt("faces") { try faces(dir) }
         await attempt("pdf") { try pdfs(dir) }
         await attempt("video") { try await video(dir) }
         await attempt("sound") { try await sound(dir) }
@@ -66,6 +67,25 @@ enum EditCheck {
         check(covered.width == 3000 && !left.contains("Harbour") && left.contains("4711"), "what is hidden can't be read, and the rest can: \(left)")
         check((try PhotoEdits.load(safe.url)).width == 3000, "photo safe copy (no face in this one: \(safe.faces))")
         check(try Data(contentsOf: file) == before, "the photo itself is untouched")
+    }
+
+    /// The Mac's own drawn faces. There is no picture of a real person here, and none is needed.
+    private static func faces(_ dir: URL) throws {
+        for face in ["👩", "👨", "🧑", "👴", "👵", "👧", "🧔", "😀"] {
+            let image = try PhotoEdits.draw(CGSize(width: 900, height: 900), opaque: true) { c in
+                c.setFillColor(CGColor(srgbRed: 0.75, green: 0.82, blue: 0.9, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 900, height: 900))
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: face, attributes: [.font: NSFont(name: "Apple Color Emoji", size: 480) ?? .systemFont(ofSize: 480)]))
+                c.textPosition = CGPoint(x: 160, y: 240)
+                CTLineDraw(line, c)
+            }
+            let file = dir.appendingPathComponent("face.png")
+            try PhotoEdits.data(image, .png, quality: 1).write(to: file)
+            let safe = try PhotoEdits.shareSafely(file)
+            guard safe.faces > 0 else { continue }
+            check(try PhotoEdits.shareSafely(safe.url).faces == 0, "a face is found, and not in the safe copy")
+            return
+        }
+        print("note  macOS sees no face in any of the drawn ones")
     }
 
     private static func subject(_ dir: URL) throws {

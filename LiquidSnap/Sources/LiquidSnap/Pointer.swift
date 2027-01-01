@@ -20,6 +20,9 @@ final class Pointer {
         ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0).flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
     }
 
+    /// Where something happened. When the Mac is slow the pointer is elsewhere by the time it is told.
+    static func location(of event: NSEvent) -> CGPoint { event.cgEvent?.location ?? location }
+
     func start() {
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp, .leftMouseDown, .rightMouseDown, .flagsChanged, .keyDown]
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
@@ -36,7 +39,7 @@ final class Pointer {
         case .mouseMoved: onMove(Self.location)
         case .leftMouseDragged: onDrag(Self.location)
         case .leftMouseUp: onRelease()
-        case .leftMouseDown, .rightMouseDown: tap.cancel(); onPress(Self.location)
+        case .leftMouseDown, .rightMouseDown: tap.cancel(); onPress(Self.location(of: event))
         case .keyDown: tap.cancel(); onKey()
         case .flagsChanged:
             let flags = event.modifierFlags.intersection([.option, .command, .control, .shift])

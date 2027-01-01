@@ -50,48 +50,42 @@ final class SystemInfo: NSObject, CLLocationManagerDelegate {
 
     // MARK: Battery
 
-    private struct Battery: Sendable { var isCharging: Bool; var isPlugged: Bool; var percent: Int; var minutes: Int }
-
-    nonisolated private static func batteryState() -> Battery? {
+    nonisolated private static func batteryState() -> BatteryState? {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
         for source in list {
             guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any], d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType else { continue }
-            let charging = d[kIOPSIsChargingKey] as? Bool ?? false
-            return Battery(isCharging: charging, isPlugged: d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue, percent: d[kIOPSCurrentCapacityKey] as? Int ?? 0,
-                           minutes: d[charging ? kIOPSTimeToFullChargeKey : kIOPSTimeToEmptyKey] as? Int ?? -1)
+            return BatteryState(percent: d[kIOPSCurrentCapacityKey] as? Int ?? 0, isPluggedIn: d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue,
+                                isCharging: d[kIOPSIsChargingKey] as? Bool ?? false,
+                                minutesToFull: d[kIOPSTimeToFullChargeKey] as? Int ?? -1, minutesToEmpty: d[kIOPSTimeToEmptyKey] as? Int ?? -1)
         }
         return nil
     }
 
-    /// How much the battery holds of what it held when new, in percent.
     nonisolated private static func health() -> Int? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != 0 else { return nil }
         defer { IOObjectRelease(service) }
         func value(_ key: String) -> Int? { IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int }
-        guard let design = value("DesignCapacity"), design > 0, let now = value("AppleRawMaxCapacity") ?? value("NominalChargeCapacity") else { return nil }
-        return min(100, Int((Double(now) / Double(design) * 100).rounded()))
+        guard let new = value("DesignCapacity"), let now = value("AppleRawMaxCapacity") ?? value("NominalChargeCapacity") else { return nil }
+        return BatteryState.health(now: now, new: new)
     }
 
     private func battery() async -> [InfoLine] {
         guard let b = await Task.detached(operation: { Self.batteryState() }).value else { return [InfoLine(text: String(localized: "This Mac has no battery"))] }
-        if b.isPlugged {
-            let text = !b.isCharging ? String(localized: "Plugged in, \(b.percent)%") : b.minutes > 0 ? String(localized: "Full in \(Self.span(b.minutes))") : String(localized: "Charging, \(b.percent)%")
-            return [InfoLine(text: text, detail: Self.health().map { String(localized: "Battery health: \($0)%") })]
+        let text = switch b {
+        case .full(let percent): String(localized: "Plugged in, \(percent)%")
+        case .charging(let percent): String(localized: "Charging, \(percent)%")
+        case .fullIn(let minutes): String(localized: "Full in \(Self.span(minutes))")
+        case .left(let minutes): String(localized: "\(Self.span(minutes)) left")
+        case .onBattery(let percent): "\(percent)%"
         }
-        let app = await hungriest()
-        return [InfoLine(text: b.minutes > 0 ? String(localized: "\(Self.span(b.minutes)) left") : "\(b.percent)%", detail: app.map { String(localized: "\($0) uses the most") })]
+        let detail = b.isPluggedIn ? Self.health().map { String(localized: "Battery health: \($0)%") } : await hungriest().map { String(localized: "\($0) uses the most") }
+        return [InfoLine(text: text, detail: detail)]
     }
 
     private func hungriest() async -> String? {
-        // The first sample of `top` has no power figures yet.
         guard let out = try? await Tool.run("/usr/bin/top", ["-l", "2", "-s", "1", "-n", "8", "-o", "power", "-stats", "pid,power"]) else { return nil }
-        for line in out.components(separatedBy: "\n").reversed().prefix(9).reversed() {
-            let parts = line.split(separator: " ")
-            guard parts.count >= 2, let pid = pid_t(parts[0]), let power = Double(parts[1]), power > 0.5 else { continue }
-            if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular, let name = app.localizedName { return name }
-        }
-        return nil
+        return PowerReport.hungriest(in: out).lazy.compactMap(NSRunningApplication.init(processIdentifier:)).first { $0.activationPolicy == .regular }?.localizedName
     }
 
     // MARK: Clock
@@ -164,17 +158,9 @@ final class SystemInfo: NSObject, CLLocationManagerDelegate {
     /// What is left in each earbud and the case, from the system's own report.
     private func buds(_ name: String) async -> String? {
         guard let out = try? await Tool.run("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"]),
-              let json = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any],
-              let controllers = json["SPBluetoothDataType"] as? [[String: Any]] else { return nil }
-        for c in controllers {
-            for device in c["device_connected"] as? [[String: Any]] ?? [] {
-                guard let info = device[name] as? [String: Any] else { continue }
-                let parts = [("device_batteryLevelLeft", String(localized: "left")), ("device_batteryLevelRight", String(localized: "right")), ("device_batteryLevelCase", String(localized: "case")), ("device_batteryLevelMain", "")]
-                let known = parts.compactMap { key, label in (info[key] as? String).map { label.isEmpty ? $0 : "\(label) \($0)" } }
-                return known.isEmpty ? nil : known.joined(separator: ", ")
-            }
-        }
-        return nil
+              let levels = BudLevels(report: Data(out.utf8), device: name) else { return nil }
+        return [(levels.left, String(localized: "left") + " "), (levels.right, String(localized: "right") + " "), (levels.box, String(localized: "case") + " "), (levels.whole, "")]
+            .compactMap { level, label in level.map { label + $0 } }.joined(separator: ", ")
     }
 
     // MARK: Wi-Fi
