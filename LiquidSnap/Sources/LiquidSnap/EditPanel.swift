@@ -106,6 +106,8 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
     private var lighter: Task<(data: Data, type: UTType)?, Never>?
     private var rings: [ProgressRing] = []
     private var sharing: NSSharingServicePicker?
+    private var onChange: ([URL]) -> Void = { _ in }
+    private var onClose: () -> Void = {}
     private var space: ScreenSpace { ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0) }
     private var look: Look { preferences.look }
     private var file: URL { files[0] }
@@ -113,10 +115,14 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
 
     // MARK: Opening
 
-    func open(_ urls: [URL], beside frame: CGRect) {
+    /// - Parameters:
+    ///   - onChange: told which files an edit made, renamed or took away again.
+    ///   - onClose: called once the panel is gone, before the edit itself is done.
+    func open(_ urls: [URL], beside frame: CGRect, onChange: @escaping ([URL]) -> Void = { _ in }, onClose: @escaping () -> Void = {}) {
         close()
         guard let first = urls.first, let screen = NSScreen.screens.first(where: { space.flip($0.frame).contains(CGPoint(x: frame.midX, y: frame.midY)) }) ?? NSScreen.main else { return }
         files = urls
+        self.onChange = onChange; self.onClose = onClose
         let kinds = Set(urls.map { FileKind($0) })
         kind = kinds.count == 1 ? FileKind(first) : .other
         anchor = frame; area = space.flip(screen.visibleFrame).insetBy(dx: 8, dy: 8)
@@ -135,6 +141,7 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
         let end = panel.local(CGRect(x: anchor.midX - 10, y: anchor.midY - 10, width: 20, height: 20), space)
         panel.tuck { _ in end }
         self.panel = nil; drop = nil; page = nil
+        onClose()
     }
 
     func pointerMoved(_ p: CGPoint) {
@@ -142,9 +149,13 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
         rings.forEach { $0.pointerMoved(p, space) }
     }
     func pressed(_ p: CGPoint) {
-        guard let panel, let drop, sharing == nil else { return }
-        if NSColorPanel.sharedColorPanelExists, NSColorPanel.shared.isVisible { return }
-        if !space.flip(drop.goal.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)).contains(p) { close() }
+        if isOpen, !claims(p) { close() }
+    }
+    /// Whether a click there is for this panel, or for something it has opened.
+    func claims(_ p: CGPoint) -> Bool {
+        guard let panel, let drop else { return false }
+        if sharing != nil || (NSColorPanel.sharedColorPanelExists && NSColorPanel.shared.isVisible) { return true }
+        return space.flip(drop.goal.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)).contains(p)
     }
 
     /// Swaps what the drop holds and lets it spring to the new size.
@@ -515,7 +526,7 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
     // MARK: Doing it
 
     private func run(_ tool: EditTool, _ work: @escaping @Sendable () async throws -> EditResult) {
-        let ring = ProgressRing(at: anchor, look: look), name = name
+        let ring = ProgressRing(at: anchor, look: look), name = name, changed = onChange
         close()
         rings.append(ring)
         let job = Task.detached(priority: .userInitiated) {
@@ -527,20 +538,21 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
             ring.finish()
             rings.removeAll { $0 === ring }
             switch result {
-            case .success(let r): tell(r)
+            case .success(let r): tell(r, changed)
             case .failure(let error):
                 if job.isCancelled { Note.show(String(localized: "Stopped"), look: look, seconds: 2) } else { fail(tool, error, name) }
             }
         }
     }
 
-    private func tell(_ result: EditResult) {
+    private func tell(_ result: EditResult, _ changed: @escaping ([URL]) -> Void) {
         switch result {
         case .files(let made):
             guard let first = made.first else { return }
+            changed(made)
             let text = made.count == 1 ? String(localized: "Made “\(first.lastPathComponent)”") : String(localized: "Made \(made.count) files")
             Note.show(text, look: look, actions: [
-                (String(localized: "Undo"), { made.forEach { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) } }),
+                (String(localized: "Undo"), { made.forEach { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }; changed(made) }),
                 (String(localized: "Show in Finder"), { NSWorkspace.shared.activateFileViewerSelecting(made) }),
             ], seconds: 7)
         case .text(let text):
@@ -549,8 +561,10 @@ final class EditPanel: NSObject, NSSharingServicePickerDelegate {
             NSPasteboard.general.setString(text, forType: .string)
             Note.show(String(localized: "Copied"), look: look, seconds: 3)
         case .renamed(let from, let to):
+            changed([from, to])
             Note.show(String(localized: "Renamed to “\(to.lastPathComponent)”"), look: look, actions: [(String(localized: "Undo"), {
                 if !FileManager.default.fileExists(atPath: from.path) { try? FileManager.default.moveItem(at: to, to: from) }
+                changed([from, to])
             })], seconds: 7)
         }
     }

@@ -28,6 +28,9 @@ final class FolderColumns {
     private var space: ScreenSpace { ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0) }
     var isOpen: Bool { panel != nil }
     private var isDropping: Bool { !files.isEmpty }
+    /// While a file in the columns is edited beside them, and as long as the note after it offers
+    /// Undo, they stay though the pointer is elsewhere.
+    private var staysUntil = 0.0
 
     private final class Column {
         let folder: URL
@@ -97,7 +100,7 @@ final class FolderColumns {
 
     func pointerMoved(_ p: CGPoint) {
         panel?.pointer(at: p, space)
-        if panel != nil, !isDropping, NSEvent.pressedMouseButtons == 0, !region.insetBy(dx: -40, dy: -40).contains(p), !QuickLook.shared.isShown { close() }
+        if panel != nil, !isDropping, ProcessInfo.processInfo.systemUptime > staysUntil, NSEvent.pressedMouseButtons == 0, !region.insetBy(dx: -40, dy: -40).contains(p), !QuickLook.shared.isShown { close() }
     }
 
     private func ask(_ p: CGPoint) {
@@ -179,6 +182,39 @@ final class FolderColumns {
     func browse(_ url: URL, at p: CGPoint, over frame: CGRect) {
         files = []
         open(url, at: p, over: frame)
+    }
+
+    // MARK: Editing what is in them
+
+    /// Whether the shortcut at this point is for the open columns, and the file it means: the one
+    /// under the pointer, or else the one chosen with the keys.
+    func file(at p: CGPoint) -> (isHere: Bool, url: URL?, frame: CGRect) {
+        guard panel != nil, !isDropping, region.contains(p) else { return (false, nil, .null) }
+        for column in columns where global(column.drop.goal).contains(p) {
+            guard let row = column.rows.first(where: { rowFrame(column, $0.url).contains(p) }) else { continue }
+            return (true, row.isFolder ? nil : row.url, rowFrame(column, row.url))
+        }
+        guard let url = selectedURL, !FinderItem.isFolder(url), let column = columns.last(where: { $0.view.isActive }) else { return (true, nil, .null) }
+        return (true, url, rowFrame(column, url))
+    }
+
+    func startEditing() { staysUntil = .infinity; QuickLook.shared.close() }
+    /// The edits are gone, and the keys are for the columns again.
+    func endEditing() { stayAWhile(); panel?.makeKey() }
+    private func stayAWhile() { staysUntil = ProcessInfo.processInfo.systemUptime + 7 }
+
+    /// Shows what an edit left in an open column, lit.
+    func show(changed urls: [URL]) {
+        guard panel != nil, !isDropping else { return }
+        stayAWhile()
+        let changed = Set(urls.map(\.standardizedFileURL)), folders = Set(changed.map { $0.deletingLastPathComponent().path })
+        for (level, column) in columns.enumerated() where !column.isSearch && folders.contains(column.folder.standardizedFileURL.path) {
+            column.rows = contents(column.folder).map { var row = $0; row.lit = changed.contains(row.url); return row }
+            grow(column)
+            column.view.show(column.rows, empty: String(localized: "Empty"))
+            column.view.selected = column.rows.firstIndex(where: \.lit)
+            if column.view.selected != nil { activate(level) }
+        }
     }
 
     // MARK: Columns
@@ -483,7 +519,7 @@ final class FolderColumns {
         guard let panel else { return }
         let end = panel.local(origin, space)
         panel.tuck { _ in end }
-        self.panel = nil; columns = []; naming = nil; base = .null
+        self.panel = nil; columns = []; naming = nil; base = .null; staysUntil = 0
     }
 }
 
@@ -600,6 +636,15 @@ final class ColumnView: NSView, NSDraggingSource {
         return accepts(sender)
     }
     override func draggingExited(_ sender: (any NSDraggingInfo)?) { hot = .none }
+    /// A small icon beside the pointer. A large one, as from a desktop, would cover the names.
+    override func updateDraggingItemsForDrag(_ sender: (any NSDraggingInfo)?) {
+        guard let sender else { return }
+        let p = convert(sender.draggingLocation, from: nil)
+        sender.enumerateDraggingItems(options: [], for: self, classes: [NSURL.self], searchOptions: [.urlReadingFileURLsOnly: true]) { item, i, _ in
+            guard let url = item.item as? URL else { return }
+            item.setDraggingFrame(CGRect(x: p.x + 8, y: p.y - 24 - CGFloat(min(i, 3)) * 4, width: 16, height: 16), contents: NSWorkspace.shared.icon(forFile: url.path))
+        }
+    }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         let where_ = spot(sender), copy = NSEvent.modifierFlags.contains(.option)
         sender.animatesToDestination = false

@@ -327,3 +327,7 @@
 "Cut" = "カット";
 "Paste" = "ペースト";
 "Select All" = "すべてを選択";
+"Try Each One…" = "ひとつずつ試す…";
+"Hold Command and drag one away to take it out." = "Commandキーを押しながらドラッグすると、1つだけ外せます。";
+"Take a screenshot, then rest on the edge of the screen where it went." = "スクリーンショットを撮り、それが移動した画面の端で止めます。";
+"Rest on the clock in the menu bar." = "メニューバーの時計の上で止めます。";

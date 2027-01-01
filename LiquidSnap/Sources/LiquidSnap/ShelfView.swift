@@ -93,6 +93,12 @@ final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
     }
     var selectedURLs: [URL] { grid.selectionIndexPaths.sorted().compactMap { item($0)?.url } }
 
+    /// The file at a point of this view, with the rest of the selection if it is part of it.
+    func files(at p: CGPoint) -> [URL] {
+        guard let path = grid.indexPathForItem(at: grid.convert(p, from: self)), let url = item(path)?.url else { return [] }
+        return selectedURLs.contains(url) ? selectedURLs : [url]
+    }
+
     func numberOfSections(in collectionView: NSCollectionView) -> Int { sections.count }
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { sections[section].items.count }
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {

@@ -87,12 +87,12 @@ enum Note {
     private static var clicks: ClickCatcher?
 
     /// - Parameter action: a button beside the message, such as Undo.
-    static func show(_ text: String, look: Look, actions: [(String, @MainActor () -> Void)] = [], seconds: Double = 5) {
+    static func show(_ text: String, look: Look, actions: [(String, @MainActor () -> Void)] = [], seconds: Double = 5, widest: CGFloat = 420) {
         let label = NSTextField(labelWithString: text)
         label.font = look.titleFont(13)
         label.lineBreakMode = .byTruncatingMiddle
         let buttons = actions.map { title, work in PillButton(title: title, font: look.titleFont(13, .semibold), tint: .controlAccentColor) { close(); work() } }
-        let textWidth = min(420, label.fittingSize.width + 4)
+        let textWidth = min(widest, label.fittingSize.width + 4)
         let width = 36 + textWidth + buttons.reduce(0) { $0 + $1.fittingSize.width + 14 }
         guard let drop = present(size: CGSize(width: width, height: 42), look: look, keyboard: false) else { return }
         label.frame = CGRect(x: 18, y: 12, width: textWidth, height: 18)
@@ -135,6 +135,9 @@ enum Note {
     static func pointerMoved(_ p: CGPoint) {
         current?.pointer(at: p, ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0))
     }
+
+    /// Whether a click there is for the note's buttons.
+    static func claims(_ p: CGPoint) -> Bool { clicks.map { ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0).flip($0.frame).contains(p) } ?? false }
 
     private static func present(size: CGSize, look: Look, keyboard: Bool) -> Drop? {
         close()

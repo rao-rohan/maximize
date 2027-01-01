@@ -327,3 +327,7 @@
 "Cut" = "오려두기";
 "Paste" = "붙여넣기";
 "Select All" = "전체 선택";
+"Try Each One…" = "하나씩 해 보기…";
+"Hold Command and drag one away to take it out." = "Command 키를 누른 채 하나를 끌면 그룹에서 빠집니다.";
+"Take a screenshot, then rest on the edge of the screen where it went." = "스크린샷을 찍은 다음 스크린샷이 들어간 화면 가장자리에 머무르세요.";
+"Rest on the clock in the menu bar." = "메뉴 막대의 시계 위에 머무르세요.";

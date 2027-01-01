@@ -209,6 +209,13 @@ public struct SnapGroup: Equatable, Sendable {
         return g
     }
 
+    /// The whole group on one display, after it was let go across two or on a smaller one.
+    public func brought(into visible: CGRect, minimums: [WindowKey: CGSize] = [:]) -> SnapGroup {
+        var g = self
+        g.rect.size = CGSize(width: min(rect.width, visible.width), height: min(rect.height, visible.height))
+        return g.fitting(minimums: minimums, visible: visible)
+    }
+
     /// Windows that share an edge, for drawing the liquid between them.
     public var neighbours: [(WindowKey, WindowKey)] {
         let frames = self.frames

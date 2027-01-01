@@ -1,6 +1,6 @@
 # Feature parity checklist
 
-Target: the public feature list and guides at morphglass.app (version 1.1.1, read 31 December 2026).
+Target: the public feature list and guides at morphglass.app (version 1.1.3, read 1 January 2027).
 Behaviour only: no names, artwork, wording or code are taken from it.
 
 - **tested**: an automated run used it on a real macOS desktop and checked the result, on macOS 27
@@ -21,12 +21,16 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Move one, the rest follow live | tested |
 | Click one, all come forward | tested |
 | Drag the glass between two, or around them all | tested |
-| Pull one away: freed, old size back | tested |
+| However fast the hand, they stay together | test written, not run yet |
+| Hold Command and drag one away: freed, old size back; let go too soon, it goes back | test written, not run yet |
+| To another display, all together | unit tests only: the test Macs have one display |
+| Beside the system's tiling and other window managers | test written, not run yet |
 | Double-click the glass to part them | tested |
 | No room: the window goes back, and a note says so | tested |
 | Limit on the number of windows, by screen size or fixed | tested with a fixed limit; by screen size has unit tests |
 | Melt into the Dock and pour back from its icon, together or alone | tested |
 | Layouts: Columns | tested |
+| Layouts stay open to try another, until Escape or a click elsewhere | test written, not run yet |
 | Layouts: Grid, Main + stack, Bento | tested with three windows |
 | Save a frame, open it from the edge | tested |
 | Open a frame from the menu or settings; rename, update, delete; apps that were quit or are missing | tested: opening from the edge, with an app that had quit and with one that isn't installed; rename, update, delete |
@@ -50,6 +54,9 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | New folder; Option copies | tested |
 | Shortcut on a folder: keys and going through it | tested |
 | Quick Look; dragging a file out of the columns | tested |
+| Editing a file inside the columns; the result and Undo show there | test written, not run yet |
+| Under another app's see-through window | test written, not run yet |
+| Columns slide over to make room; the file in hand stays small | built; to be judged by eye |
 
 ## Quick file edits
 | Feature | Status |
@@ -91,6 +98,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Double-tap Option; recorded keys | tested |
 | Double-tap Control or Command | tested with Command. Control works the same way, but macOS uses it for Dictation |
 | Pause and resume | tested |
+| The menu says how to try each thing | test written, not run yet |
 | Six looks, three before macOS 26 | built; pictures of the settings looked at |
 | Settings, nine languages, welcome guide | pictures looked at in English, German and Japanese. Translations not checked by native speakers |
 | Open at login | tested: macOS lists it after the switch in settings is turned on, and no longer after it is off. No run has logged out and in |

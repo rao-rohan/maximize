@@ -232,7 +232,12 @@ final class EdgeShelf {
     }
 
     /// The files under the pointer, for the shortcut that edits files.
-    func selection(at p: CGPoint) -> [URL]? { panel != nil && region.contains(p) ? view?.selectedURLs : nil }
+    /// Nil away from the shelf.
+    func files(at p: CGPoint) -> [URL]? {
+        guard let panel, let view, region.contains(p) else { return nil }
+        let q = panel.local(CGRect(origin: p, size: .zero), space).origin
+        return view.files(at: view.convert(q, from: nil))
+    }
 
     private func open(on screen: NSScreen, at p: CGPoint) {
         guard panel == nil else { return }

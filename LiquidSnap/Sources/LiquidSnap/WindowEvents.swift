@@ -2,10 +2,10 @@ import AppKit
 import ApplicationServices
 import SnapCore
 
-/// Reports when a grouped window closes, minimizes or comes back.
+/// Reports when a grouped window closes, minimizes, comes back or moves.
 @MainActor
 final class WindowEvents {
-    enum Event { case closed, minimized, restored }
+    enum Event { case closed, minimized, restored, moved }
 
     private final class Registration {
         let key: WindowKey
@@ -28,7 +28,7 @@ final class WindowEvents {
         nonisolated(unsafe) let target = observer
         Task {
             await AXQueues.run(pid: window.pid) {
-                for name in [kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification] {
+                for name in [kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification] {
                     AXObserverAddNotification(target, window.element, name as CFString, context)
                 }
             }
@@ -50,6 +50,7 @@ final class WindowEvents {
             switch name as String {
             case kAXUIElementDestroyedNotification: event = .closed
             case kAXWindowMiniaturizedNotification: event = .minimized
+            case kAXWindowMovedNotification, kAXWindowResizedNotification: event = .moved
             default: event = .restored
             }
             // The observer's source is on the main run loop.

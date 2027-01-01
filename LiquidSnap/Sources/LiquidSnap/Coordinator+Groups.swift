@@ -7,6 +7,8 @@ extension Coordinator {
 
     func restOnGlass(_ p: CGPoint) {
         guard preferences.frameName != .never || pill.isOpen else { return }
+        // Open to try one after another, until a click elsewhere or Escape.
+        if pill.showsLayouts { return }
         let on = boxes.first { b in
             b.isVisible && (DividerPanel.outline(of: b.group.rect).map(\.1) + b.group.dividers.values).contains { $0.contains(p) }
         }
@@ -15,7 +17,7 @@ extension Coordinator {
         switch pillDwell.update(on: on?.group.keys.first, inside: inside, at: ProcessInfo.processInfo.systemUptime) {
         case .open: if let on, !(pill.isPersistent && pillBox === on) { showPill(on, at: p) }
         case .close: if !pill.isPersistent { closePill(); updatePersistentPill() }
-        case nil: if pill.isPersistent, pill.showsLayouts, !inside, on == nil { closePill(); updatePersistentPill() }
+        case nil: break
         }
         pillTimer?.cancel()
         guard let deadline = pillDwell.deadline else { return }
@@ -67,8 +69,13 @@ extension Coordinator {
         pill.show(name: frames[box.frameID]?.name ?? String(localized: "Joined windows"), options: layouts(box), at: p, visible: visibleArea(stage), screen: screen)
     }
 
-    private func relayout(_ box: Box, _ layout: SnapGroup.Layout) {
+    func leaveLayouts() {
+        guard pill.showsLayouts else { return }
         closePill()
+        updatePersistentPill()
+    }
+
+    private func relayout(_ box: Box, _ layout: SnapGroup.Layout) {
         whenFree { [weak self] in self?.relayoutNow(box, layout) }
     }
     private func relayoutNow(_ box: Box, _ layout: SnapGroup.Layout) {

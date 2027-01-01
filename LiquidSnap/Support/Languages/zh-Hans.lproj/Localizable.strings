@@ -327,3 +327,7 @@
 "Cut" = "剪切";
 "Paste" = "粘贴";
 "Select All" = "全选";
+"Try Each One…" = "逐一试用…";
+"Hold Command and drag one away to take it out." = "按住 Command 键将一个窗口拖开即可将其移出。";
+"Take a screenshot, then rest on the edge of the screen where it went." = "拍摄截屏，然后停留在截屏所去的屏幕边缘。";
+"Rest on the clock in the menu bar." = "停留在菜单栏的时钟上。";

@@ -8,9 +8,11 @@ final class Coordinator {
     /// A snapped group plus what is known about its real windows.
     final class Box {
         var group: SnapGroup
-        let displayID: CGDirectDisplayID
+        var displayID: CGDirectDisplayID
         /// Frames the apps really have, which can differ from the layout.
         var actual: [WindowKey: CGRect]
+        /// Where this app last put them. Far from there, something else has moved them.
+        var placed: [WindowKey: CGRect] = [:]
         var minimums: [WindowKey: CGSize] = [:]
         var minimizeButtons: [WindowKey: CGRect] = [:] // Relative to the window's origin.
         var saved: [WindowKey: CGImage] = [:]
@@ -36,9 +38,10 @@ final class Coordinator {
         var ineligible: Set<WindowKey> = []
         /// The bridge on screen. It eases towards the engine's answer, so it can't pop.
         var shown: (target: WindowKey, frame: CGRect, strength: Double)?
-        /// Whether a quick pull freed the window from its group. Nil until that is clear.
+        /// Command is held, which takes a window out of its group.
+        var command = false
+        /// Whether the window is on its way out of its group, settled when it starts to move.
         var freed: Bool?
-        var pull = PullDetector()
         var preparing: (target: WindowKey, task: Task<Shots?, Never>)?
         init(_ window: ListedWindow, stages: [CGDirectDisplayID: Stage], option: Bool, tuning: Tuning) {
             self.window = window; displays = stages; frame = window.frame; self.option = option
@@ -95,11 +98,12 @@ final class Coordinator {
         refreshWallpaper()
         log("reduce motion \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion), rim \(stages.values.allSatisfy { $0.rim != nil })")
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
-            let type = event.type, option = event.modifierFlags.contains(.option)
-            MainActor.assumeIsolated { self?.mouse(type, at: Pointer.location(of: event), option: option) }
+            let type = event.type, flags = event.modifierFlags
+            MainActor.assumeIsolated { self?.mouse(type, at: Pointer.location(of: event), option: flags.contains(.option), command: flags.contains(.command)) }
         } as Any)
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask), code = event.keyCode
+            if code == 53 { MainActor.assumeIsolated { self?.leaveLayouts() } }
             guard flags.contains([.control, .option]), !flags.contains(.command) else { return }
             MainActor.assumeIsolated {
                 switch code {
@@ -139,6 +143,17 @@ final class Coordinator {
             }
             stages[id] = stage
         }
+        // The system moves the windows of a display that went away.
+        for box in boxes where stages[box.displayID] == nil { adopt(box) }
+        checkMovedSoon()
+    }
+
+    /// Draws a group's glass on the display that shows most of it.
+    private func adopt(_ box: Box, at rect: CGRect? = nil) {
+        guard let stage = stage(for: rect ?? box.group.rect) ?? stages.values.first, stage.displayID != box.displayID else { return }
+        let old = stages[box.displayID]
+        box.displayID = stage.displayID
+        old?.wake(); stage.wake()
     }
 
     func stage(for frame: CGRect) -> Stage? {
@@ -254,7 +269,8 @@ final class Coordinator {
         if droppedAt == nil { catchUp() } else { endDrag() }
     }
 
-    private func mouse(_ type: NSEvent.EventType, at point: CGPoint, option: Bool) {
+    private func mouse(_ type: NSEvent.EventType, at point: CGPoint, option: Bool, command: Bool) {
+        if type == .leftMouseDown, !pill.region.contains(point) { leaveLayouts() }
         guard isEnabled else { drag = nil; missed = nil; return }
         if busy {
             drag = nil
@@ -271,8 +287,10 @@ final class Coordinator {
         case .leftMouseDown:
             drag = ListedWindow.current().first { $0.frame.contains(point) }
                 .map { Drag($0, stages: stages, option: option, tuning: tuning) }
+            drag?.command = command
         case .leftMouseDragged:
             drag?.option = option
+            drag?.command = command
             // While a bridge shows, every frame already reads the window list. Reading it is the
             // costliest part of a drag, so don't do it again for the event.
             if drag?.stage?.isRunning != true { updateDrag() }
@@ -306,9 +324,11 @@ final class Coordinator {
         guard let now = list.first(where: { $0.key == drag.window.key }) else { return }
         drag.frame = now.frame
         if drag.mode == .undecided {
-            let start = drag.window.frame
-            if abs(now.frame.width - start.width) > 1 || abs(now.frame.height - start.height) > 1 { drag.mode = .resizing }
-            else if hypot(now.frame.minX - start.minX, now.frame.minY - start.minY) > 3 { drag.mode = .moving }
+            switch HandMotion(from: drag.window.frame, to: now.frame) {
+            case .moving: drag.mode = .moving
+            case .resizing: drag.mode = .resizing
+            case nil: break
+            }
         }
         guard drag.mode != .undecided else { return }
         let own = box(with: now.key)
@@ -318,7 +338,7 @@ final class Coordinator {
         if let own { leadGroup(own, drag, now.frame, stage); return }
 
         var targets: [WindowKey: CGRect] = [:]
-        if !drag.option {
+        if !drag.option, !ScreenSpace.isAtEdge(Pointer.location, of: stage.displayFrame) {
             var front: [CGRect] = []
             for w in list where w.key != now.key {
                 if w.frame.width >= 200, w.frame.height >= 120, !drag.ineligible.contains(w.key), stage === self.stage(for: w.frame),
@@ -349,11 +369,12 @@ final class Coordinator {
     private func leadGroup(_ box: Box, _ drag: Drag, _ frame: CGRect, _ stage: Stage) {
         let start = drag.window.frame, d = CGPoint(x: frame.minX - start.minX, y: frame.minY - start.minY)
         if drag.freed == nil {
-            drag.freed = drag.option ? true : drag.pull.update(distance: hypot(d.x, d.y), at: ProcessInfo.processInfo.systemUptime)
+            drag.freed = drag.command || drag.option
+            log(drag.freed == true ? "taking one out" : "moving together")
         }
-        guard let freed = drag.freed else { return }
-        if freed { box.isVisible = false; followed = nil; stage.wake(); return }
+        if drag.freed == true { box.isVisible = false; followed = nil; stage.wake(); return }
         followed = box
+        adopt(box, at: box.group.rect.offsetBy(dx: d.x, dy: d.y))
         for (key, r) in box.group.frames where key != drag.window.key { moveLive(key, to: r.offsetBy(dx: d.x, dy: d.y), sizeToo: false) }
         stage.wake()
     }
@@ -384,7 +405,7 @@ final class Coordinator {
         if let own = box(with: drag.window.key) {
             perform { [self] in
                 if drag.mode == .resizing { await followResize(own, key: drag.window.key, frame: drag.frame) }
-                else if drag.option || drag.freed == true { await free(drag.window.key, from: own) }
+                else if drag.freed == true { await takeOut(drag, from: own) }
                 else { await followMove(own, key: drag.window.key, frame: drag.frame) }
             }
             return
@@ -459,6 +480,15 @@ final class Coordinator {
         let to = drag.window.frame, from = drag.frame, visible = visibleArea(stage)
         _ = await AXQueues.run(pid: window.pid) { FrameApplier.apply(target: to, original: from, visible: visible, to: window) }
         Note.show(String(localized: "There’s no room for one more here"), look: preferences.look, seconds: 3)
+    }
+
+    /// Let go too soon, it goes back to the others.
+    private func takeOut(_ drag: Drag, from box: Box) async {
+        guard !TakingOut.isOut(from: drag.window.frame, to: drag.frame) else { await free(drag.window.key, from: box); return }
+        log("let go too soon, going back")
+        guard let stage = stages[box.displayID] else { return }
+        box.actual[drag.window.key] = drag.frame
+        await arrange(box, stage: stage, shots: await capture(box.group.keys, region: stage.displayFrame, stage: stage))
     }
 
     /// Takes a window out and gives it the size it had before it joined.
@@ -573,6 +603,7 @@ final class Coordinator {
         for task in tasks {
             let (key, frame) = await task.value
             if let frame { box.actual[key] = frame }
+            box.placed[key] = box.actual[key]
         }
     }
 
@@ -617,9 +648,15 @@ final class Coordinator {
     // MARK: Changing a group
 
     private func followMove(_ box: Box, key: WindowKey, frame: CGRect) async {
-        guard let old = box.group.frames[key], let stage = stage(for: frame) else { return }
+        guard let old = box.group.frames[key] else { return }
         remember(UndoStep(frames: box.actual, box: box, previous: box.group))
         box.group.rect = box.group.rect.offsetBy(dx: frame.minX - old.minX, dy: frame.minY - old.minY)
+        adopt(box)
+        guard let stage = stages[box.displayID] else { return }
+        // Joined windows share a display, so one let go across two goes to the nearer.
+        if stages.values.contains(where: { $0 !== stage && $0.displayFrame.intersects(box.group.rect) }) {
+            box.group = box.group.brought(into: visibleArea(stage), minimums: box.minimums)
+        }
         box.actual[key] = frame
         while !movingLive.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
         trackActualFrames(box)
@@ -643,6 +680,7 @@ final class Coordinator {
         guard let rest = box.group.removing(key) else { boxes.removeAll { $0 === box }; wakeAll(); return }
         box.group = rest
         box.actual[key] = nil
+        box.placed[key] = nil
         guard let stage = stages[box.displayID] else { return }
         await arrange(box, stage: stage, shots: await capture(rest.keys, region: stage.displayFrame, stage: stage))
     }
@@ -655,6 +693,7 @@ final class Coordinator {
         perform { [self] in
             step.box.isVisible = false
             wakeAll()
+            adopt(step.box, at: step.frames.values.reduce(.null) { $0.union($1) })
             await apply(step.frames, to: step.box, visible: stages[step.box.displayID].map(visibleArea) ?? .infinite)
             if let previous = step.previous {
                 step.box.group = previous
@@ -673,9 +712,54 @@ final class Coordinator {
             windows[key] = nil
             whenFree { [self] in if box.group.contains(key) { perform { [self] in await detach(key, from: box) } } }
         case .minimized: refreshSoon()
+        case .moved: checkMovedSoon()
         case .restored:
             guard box.isCollapsed, !busy else { return }
             perform { [self] in await setMinimized(false, box); box.isCollapsed = false; forgetSingle(box) }
+        }
+    }
+
+    /// A window manager's shortcut or the system's tiling can move a joined window. That one leaves
+    /// its group, or the glass would be drawn around a window that is elsewhere. Animated by those
+    /// that do it, so this looks when things have come to rest.
+    private func checkMovedSoon() {
+        // Our own moves end with the windows where they were put, and need no look.
+        guard drag?.mode != .moving, dividerDrag == nil, movingLive.isEmpty, boxes.contains(where: { $0.group.keys.count > 1 }) else { return }
+        movedCheck?.cancel()
+        movedCheck = Task { @MainActor [weak self] in
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(700))
+                guard !Task.isCancelled, let self else { return }
+                if busy || dividerDrag != nil || NSEvent.pressedMouseButtons & 1 != 0 { continue }
+                checkMoved()
+                return
+            }
+        }
+    }
+    private var movedCheck: Task<Void, Never>?
+
+    private func checkMoved() {
+        let now = Dictionary(ListedWindow.current().map { ($0.key, $0.frame) }) { a, _ in a }
+        for box in boxes where box.group.keys.count > 1 && !box.isCollapsed && box.group.keys.allSatisfy({ now[$0] != nil }) {
+            // An app that was too busy to answer can have done what it was asked since.
+            for (key, goal) in box.group.frames {
+                if let f = now[key], GroupDrift(placed: [key: goal], now: [key: f], tolerance: Self.largestStep) == .none { box.placed[key] = f }
+            }
+            switch GroupDrift(placed: box.placed.filter { box.group.contains($0.key) }, now: now, tolerance: Self.largestStep) {
+            case .none: continue
+            case .together(let dx, let dy):
+                log("the group was moved by something else")
+                box.group.rect = box.group.rect.offsetBy(dx: dx, dy: dy)
+                box.placed = box.placed.mapValues { $0.offsetBy(dx: dx, dy: dy) }
+                adopt(box)
+                refreshVisibility()
+            case .apart(let keys):
+                log("moved by something else: \(keys.count) of \(box.group.keys.count) leave")
+                perform { [self] in
+                    for key in keys where boxes.contains(where: { $0 === box }) { oldSizes[key] = nil; await detach(key, from: box) }
+                }
+                return // One at a time. What is left is looked at when it has moved.
+            }
         }
     }
 

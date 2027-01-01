@@ -32,4 +32,10 @@ public struct ScreenSpace: Equatable, Sendable {
         guard let best = areas.max(), best > 0 else { return nil }
         return areas.firstIndex(of: best)
     }
+
+    /// Whether the pointer is pushed against an edge of its display. A window let go there belongs to
+    /// the system's tiling, or to another window manager.
+    public static func isAtEdge(_ p: CGPoint, of display: CGRect) -> Bool {
+        p.x <= display.minX + 1 || p.y <= display.minY + 1 || p.x >= display.maxX - 2 || p.y >= display.maxY - 2
+    }
 }

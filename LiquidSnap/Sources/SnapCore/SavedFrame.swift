@@ -55,19 +55,3 @@ public enum JoinLimit {
     /// How many windows fit side by side: about four on a laptop, more on a large display.
     public static func automatic(width: CGFloat) -> Int { max(2, Int(width / 360)) }
 }
-
-/// Tells a quick pull, which frees a window, from an ordinary move, which brings the group along.
-public struct PullDetector: Sendable {
-    public static let speed: CGFloat = 1500 // Points per second.
-    public static let time: TimeInterval = 0.16
-    private var began: TimeInterval?
-    public init() {}
-    /// - Parameter distance: how far the window is from where it was picked up.
-    /// - Returns: true, false once it is known to be an ordinary move, or nil while undecided.
-    public mutating func update(distance: CGFloat, at now: TimeInterval) -> Bool? {
-        guard let began else { if distance > 0 { self.began = now }; return nil }
-        let elapsed = now - began
-        if distance >= Self.speed * Self.time * 0.6, distance / CGFloat(max(elapsed, 0.001)) >= Self.speed { return true }
-        return elapsed > Self.time ? false : nil
-    }
-}

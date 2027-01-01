@@ -466,16 +466,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             check(isAt(main, m1, 14) && isAt(second, s1, 14), "opening the frame at the edge puts them back: \(frame(main) ?? .null) \(frame(second) ?? .null)")
         } else { check(false, "the frame is at the edge of the screen: \(await buttons().map(\.label))") }
 
-        // A quick pull frees one. An ordinary move takes both.
-        if let m = frame(main) {
-            await grab(second)
-            await drag(by: CGPoint(x: 420, y: 60), seconds: 0.12)
-            await drag(by: CGPoint(x: 60, y: 40), seconds: 0.5)
-            await release()
-            await pause(1800)
-            check(isAt(main, m) && (frame(second)?.minX ?? 0) > m.maxX + 100, "a quick pull frees it: \(frame(second) ?? .null)")
-            check(frame(second).map { abs($0.height - s0.height) <= 20 && abs($0.width - s0.width) <= 20 } == true, "and it gets its old size back, \(s0.size)")
-        }
+        await takeOut(main, second, s0.size)
+        await movedByOthers(main, second, join: join)
+        await place(main, a); await pause(1500)
 
         // Option held: nothing joins.
         await place(second, b); await pause(600)
@@ -509,6 +502,77 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             } else { check(false, "test setup: TextEdit in the Dock") }
         } else { check(false, "TextEdit has a yellow button") }
         await shortcutAndPause()
+    }
+
+    /// However fast the hand, joined windows stay together. Command takes one out.
+    private func takeOut(_ main: AXWindow, _ second: AXWindow, _ size: CGSize) async {
+        func together() -> Bool { frame(main).flatMap { m in frame(second).map { abs($0.minX - m.maxX - 10) <= 3 && abs($0.minY - m.minY) <= 3 } } ?? false }
+        guard let m = frame(main), let s = frame(second) else { check(false, "still on screen"); return }
+        await grab(second)
+        await drag(by: CGPoint(x: 380, y: 60), seconds: 0.12)
+        await release()
+        check(await becomes { together() && frame(main).map { abs($0.minX - m.minX - 380) <= 4 } == true }, "pulled away fast, they stay together: \(frame(main) ?? .null) \(frame(second) ?? .null)")
+        await pause(1200)
+        await grab(second)
+        await drag(by: CGPoint(x: -380, y: -60), seconds: 0.5)
+        await release()
+        await pause(1500)
+        command = true
+        await grab(second)
+        await drag(by: CGPoint(x: 30, y: 10), seconds: 0.5)
+        await pause(300); await release()
+        command = false
+        check(await becomes { frame(second).map { hypot($0.minX - s.minX, $0.minY - s.minY) <= 4 } == true }, "with Command, let go too soon: it goes back to the other, \(frame(second) ?? .null)")
+        await pause(1500)
+        let before = frame(main)
+        command = true
+        await grab(second)
+        await drag(by: CGPoint(x: 300, y: 160), seconds: 0.9)
+        await release()
+        command = false; letGoOfModifiers()
+        check(await becomes { frame(second).map { abs($0.height - size.height) <= 20 && abs($0.width - size.width) <= 20 } == true }, "Command takes one out, with its old size back, \(size): \(frame(second) ?? .null)")
+        check(frame(main) == before, "and the other stays")
+        await pause(1500)
+    }
+
+    /// Another window manager, and the system's own tiling.
+    private func movedByOthers(_ main: AXWindow, _ second: AXWindow, join: () async -> Bool) async {
+        let away = CGRect(x: 1080, y: 420, width: 560, height: 360)
+        await place(second, CGRect(x: 1080, y: 240, width: 560, height: 360)); await pause(600)
+        check(await join(), "test setup: joined for the next part")
+        await place(second, away) // As a window manager's shortcut does.
+        await pause(2500)
+        await grab(main)
+        await drag(by: CGPoint(x: 0, y: 80), seconds: 0.8)
+        await release()
+        await pause(1500)
+        check(frame(second).map { abs($0.minX - away.minX) <= 3 && abs($0.minY - away.minY) <= 3 } == true, "a joined window that another app moves leaves the group: \(frame(second) ?? .null)")
+        guard #available(macOS 15, *) else { return }
+
+        await grab(second)
+        await drag(by: CGPoint(x: -cursor.x, y: 400 - cursor.y), seconds: 1)
+        await hover(900)
+        await release()
+        func isTiled() -> Bool { frame(second).map { $0.minX < 20 && $0.height > 700 } ?? false }
+        let tiled = await becomes(within: 4000) { isTiled() }
+        check(tiled, "the system tiles a window let go at the edge: \(frame(second) ?? .null)")
+        await pause(2500)
+        check(isTiled() == tiled, "and it stays there, \(frame(second) ?? .null)")
+        guard let m = frame(main) else { return }
+        await grab(second)
+        await drag(by: CGPoint(x: 1200 - cursor.x, y: 300 - cursor.y), seconds: 1)
+        await hover(500)
+        if let f = frame(second) { await drag(by: CGPoint(x: m.maxX + 30 - f.minX, y: m.minY + 20 - f.minY), seconds: 0.8) }
+        await hover(700)
+        await release()
+        check(await becomes { frame(second).map { abs($0.minX - m.maxX - 10) <= 3 && abs($0.minY - m.minY) <= 3 } == true }, "dragged off the edge it joins as usual: \(frame(second) ?? .null) \(m)")
+        await pause(1500)
+        command = true
+        await grab(second)
+        await drag(by: CGPoint(x: 260, y: 200), seconds: 0.8)
+        await release()
+        command = false; letGoOfModifiers()
+        await pause(1500)
     }
 
     /// Joining from above, every layout, renaming and updating a frame, opening it with an app quit,
@@ -560,6 +624,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         check(await buttonNamed("Evening") == nil, "or show only when pointing")
 
         // Every layout with two, then with a third window.
+        var stayed = true, left = true
         func choose(_ name: String) async -> Bool {
             await move(to: CGPoint(x: 1300, y: 960), seconds: 0.3); await pause(700)
             await move(to: onGlass(), seconds: 0.4); await pause(1300)
@@ -574,6 +639,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             // And until they have come to rest.
             var last = places()
             for _ in 0..<10 { await pause(700); let now = places(); if now == last { break }; last = now }
+            stayed = stayed && (await buttonNamed(name)) != nil
+            await key(53)
+            left = await becomes { await buttonNamed(name) == nil } && left
             return true
         }
         check(await choose("Columns") && frame(second).flatMap { s in frame(main).map { abs($0.minY - s.minY) <= 2 && !$0.intersects(s) } } == true, "above and below become side by side")
@@ -603,12 +671,14 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 seen.append(t)
             }
             check(Set(seen.map { "\($0)" }).count >= 3, "and they differ")
-            // The smallest pull that frees the third again.
+            check(stayed && left, "the layouts stay open to try another, until Escape: \(stayed) \(left)")
+            command = true
             if frame(third) != nil {
                 await grab(third)
-                await drag(by: CGPoint(x: 300, y: 200), seconds: 0.12); await drag(by: CGPoint(x: 40, y: 60), seconds: 0.4)
+                await drag(by: CGPoint(x: 240, y: 260), seconds: 0.6)
                 await release(); await pause(1800)
             }
+            command = false; letGoOfModifiers()
             await AXQueues.run(pid: finder) { third.setMinimized(true) }
             await pause(1800)
         } else { check(false, "test setup: a Finder window") }
@@ -751,6 +821,14 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await ask()
         check(await !cards().isEmpty, "recorded keys show the app's windows")
         await leave()
+        if await choose("Try Each One…") {
+            await pause(1200)
+            let first = await elements(kAXStaticTextRole).map(\.label).joined()
+            if let next = await restingButton("Next", wait: { await pause($0) }) { await click(next); await pause(1200) }
+            let then = await elements(kAXStaticTextRole).map(\.label).joined()
+            check(!first.isEmpty && !then.isEmpty && first != then, "the menu says how to try each thing, one at a time: \(first), then \(then)")
+            if let done = await restingButton("Done", wait: { await pause($0) }) { await click(done); await pause(1000) }
+        } else { check(false, "the menu offers to try each one") }
         check(await choose("Pause LiquidSnap"), "the menu offers Pause")
         await pause(800)
         await ask()

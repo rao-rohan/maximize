@@ -327,3 +327,7 @@
 "Cut" = "Cortar";
 "Paste" = "Pegar";
 "Select All" = "Seleccionar todo";
+"Try Each One…" = "Probar cada función…";
+"Hold Command and drag one away to take it out." = "Mantén pulsado Comando y arrastra una ventana para sacarla.";
+"Take a screenshot, then rest on the edge of the screen where it went." = "Haz una captura de pantalla y detente en el borde de la pantalla al que ha ido.";
+"Rest on the clock in the menu bar." = "Detente en el reloj de la barra de menús.";

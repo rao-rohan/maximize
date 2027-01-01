@@ -294,7 +294,12 @@ struct SettingsView: View {
                 Text("Always").tag(NameDisplay.always)
                 Text("Never").tag(NameDisplay.never)
             }
-        } footer: { Text("Drag a window close to another until the glass between them connects, then let go.") }
+        } footer: {
+            VStack(alignment: .leading) {
+                Text("Drag a window close to another until the glass between them connects, then let go.")
+                Text("Hold Command and drag one away to take it out.")
+            }
+        }
         Section("Saved frames") {
             if model.frames.isEmpty { Text("Right-click the glass around joined windows to save them.").foregroundStyle(.secondary) }
             ForEach(model.frames, id: \.id) { frame in

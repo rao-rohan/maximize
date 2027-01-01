@@ -109,17 +109,6 @@ final class GroupLayoutTests: XCTestCase {
         XCTAssertTrue(laptop.contains(try XCTUnwrap(read.group(windows: [1, 2, 3], visible: laptop, gap: 10)).rect))
     }
 
-    func testQuickPullFreesAndSlowMoveDoesNot() {
-        var fast = PullDetector()
-        XCTAssertNil(fast.update(distance: 5, at: 0))
-        XCTAssertNil(fast.update(distance: 60, at: 0.03))
-        XCTAssertEqual(fast.update(distance: 160, at: 0.08), true)
-        var slow = PullDetector()
-        XCTAssertNil(slow.update(distance: 5, at: 0))
-        XCTAssertNil(slow.update(distance: 40, at: 0.1))
-        XCTAssertEqual(slow.update(distance: 90, at: 0.2), false)
-    }
-
     func testAutomaticLimit() {
         XCTAssertEqual(JoinLimit.automatic(width: 1440), 4)
         XCTAssertGreaterThan(JoinLimit.automatic(width: 2560), 5)

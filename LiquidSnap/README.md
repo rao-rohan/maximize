@@ -13,7 +13,7 @@ near another and a glass-like rim bridges the gap; let go, and they are joined.
 |---|---|
 | Drag a window near another's edge, slow down, let go | They join. Moving on breaks the bridge |
 | Drag a joined window | The others come along |
-| Pull one away quickly, or with Option held | It is free and gets its old size back |
+| Hold Command (or Option) and drag one away | It is free and gets its old size back. Let go close by, it goes back |
 | Drag the glass between two, or around them all | Resizes them |
 | Double-click the glass | Parts them all |
 | Point at the glass | Name, layouts and other frames |

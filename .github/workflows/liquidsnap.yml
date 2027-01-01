@@ -165,7 +165,7 @@ jobs:
           exit $status
       - name: The rest of joining windows
         if: always() && steps.icons.outcome == 'success'
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
           defaults delete LiquidSnap frames 2>/dev/null || true
@@ -174,10 +174,10 @@ jobs:
           sleep 1
           LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 > out/app-more.log 2>&1 & app=$!
           sleep 4
-          screencapture -v -V 125 -x out/more.mov & recorder=$!
+          screencapture -v -V 175 -x out/more.mov & recorder=$!
           sleep 1
           status=0
-          perl -e 'alarm 150; exec @ARGV' "$bin" --drive-more > out/more.log 2>&1 || status=$?
+          perl -e 'alarm 210; exec @ARGV' "$bin" --drive-more > out/more.log 2>&1 || status=$?
           cat out/more.log; echo ---; cat out/app-more.log
           (sleep 60; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }
@@ -239,17 +239,17 @@ jobs:
           exit $status
       - name: The screen edge and inside folders
         if: always() && steps.icons.outcome == 'success'
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
           defaults delete LiquidSnap frames 2>/dev/null || true
           "$bin" --drive-prepare --edge
           LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 > out/app-edge.log 2>&1 & app=$!
           sleep 4
-          screencapture -v -V 110 -x out/edge.mov & recorder=$!
+          screencapture -v -V 140 -x out/edge.mov & recorder=$!
           sleep 1
           status=0
-          perl -e 'alarm 140; exec @ARGV' "$bin" --drive-edge > out/edge.log 2>&1 || status=$?
+          perl -e 'alarm 180; exec @ARGV' "$bin" --drive-edge > out/edge.log 2>&1 || status=$?
           cat out/edge.log; echo ---; cat out/app-edge.log
           (sleep 60; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }

@@ -109,7 +109,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         spread()
         menuBar.isRunning = true
         menuBar.onSetEdge = { [weak self] in self?.preferences.barEdge = $0 }
-        shelf.workOn = { [weak self] in let p = Pointer.location; self?.edits.open($0, beside: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)) }
+        shelf.workOn = { [weak self] in self?.edit($0, at: Pointer.location) }
         shelf.preferences = preferences
         shelf.frames = coordinator.frames
         shelf.openFrame = { [weak self] in self?.coordinator.open($0) }
@@ -126,7 +126,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             self?.edits.pointerMoved($0)
             Note.pointerMoved($0)
         }
-        pointer.onPress = { [weak self] in self?.fileDrag.press(); self?.dockPicker.pressed($0); self?.shelf.pressed($0); self?.folders.pressed($0); self?.edits.pressed($0); self?.menuBar.pressed($0) }
+        pointer.onPress = { [weak self] p in
+            guard let self else { return }
+            fileDrag.press(); dockPicker.pressed(p); shelf.pressed(p)
+            // A click on an edit that came from the columns, or on its note, isn't one beside them.
+            if !(folders.isOpen && (edits.claims(p) || Note.claims(p))) { folders.pressed(p) }
+            edits.pressed(p); menuBar.pressed(p)
+        }
         pointer.onDrag = { [weak self] p in
             guard let self, !self.isPaused else { return }
             if self.fileDrag.files.isEmpty { _ = self.fileDrag.moved() }
@@ -143,6 +149,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     /// The shortcut does what fits what is under the pointer.
     private func shortcut(at p: CGPoint) {
         guard !isPaused else { return }
+        // First what this app itself shows there.
+        if let urls = shelf.files(at: p) {
+            if preferences.editFiles, !urls.isEmpty { shelf.close(); edit(urls, at: p) }
+            return
+        }
+        let open = folders.file(at: p)
+        if open.isHere {
+            guard preferences.editFiles, let url = open.url else { return }
+            folders.startEditing()
+            edits.open([url], beside: open.frame, onChange: { [weak self] in self?.folders.show(changed: $0) }, onClose: { [weak self] in self?.folders.endEditing() })
+            return
+        }
         Task { @MainActor in
             if await menuBar.openNow(at: p) { return }
             if shelf.openNow(at: p) { return }
@@ -152,6 +170,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             else if preferences.editFiles { edits.open(hit.urls, beside: hit.frame) }
         }
     }
+
+    private func edit(_ urls: [URL], at p: CGPoint) { edits.open(urls, beside: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)) }
 
     func applicationWillTerminate(_ notification: Notification) { shelf.stop(); menuBar.apps.stop() }
 
@@ -167,6 +187,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         if !AXIsProcessTrusted() { add(String(localized: "Allow Accessibility (needed to move windows)…"), #selector(requestAccessibility)) }
         if !CGPreflightScreenCaptureAccess() { add(String(localized: "Allow Screen Recording (needed for animation)…"), #selector(requestScreenRecording)) }
         if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+        menu.addItem(ActionItem(String(localized: "Try Each One…")) { [weak self] in if let self { Tour.start(preferences) } })
         add(isPaused ? String(localized: "Resume LiquidSnap") : String(localized: "Pause LiquidSnap"), #selector(togglePause))
         menu.addItem(.separator())
         add(String(localized: "Undo"), #selector(undo), "z")

@@ -106,6 +106,11 @@ extension DemoDriver {
         if let a = await item("Beach.png"), let b = await item("Poster.png") { check(abs(a.midY - b.midY) < 2, "two pictures are side by side: \(a) \(b)") }
         guard let beach = await item("Beach.png") else { check(false, "both are at the edge: \(await elements(kAXImageRole).map(\.label))"); return }
         await move(to: CGPoint(x: beach.midX, y: beach.midY), seconds: 0.4); await pause(300)
+        await doubleTap(); await pause(1500)
+        check(await buttonNamed("Make Smaller") != nil, "double-tapping Option on one shows what can be done to it: \(await buttons().map(\.label))")
+        await key(53); await pause(900)
+        await openEdge()
+        await move(to: CGPoint(x: beach.midX, y: beach.midY), seconds: 0.4); await pause(300)
         await rightClick(); await pause(900)
         await type("keep"); await pause(250); await key(36); await pause(1000)
         check(await elements(kAXStaticTextRole).contains { $0.label == "Kept" }, "Keep puts a file in its own row at the top: \(await elements(kAXStaticTextRole).map(\.label))")
@@ -138,6 +143,38 @@ extension DemoDriver {
         await move(to: CGPoint(x: 1300, y: 800), seconds: 0.4); await pause(4000)
     }
 
+    /// A clear window of an app that isn't Finder.
+    private func overlay(at r: CGRect) -> NSWindow {
+        let window = NSWindow(contentRect: ScreenSpace(primaryHeight: NSScreen.screens[0].frame.height).flip(r), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = false
+        window.isReleasedWhenClosed = false; window.ignoresMouseEvents = true
+        window.orderFrontRegardless()
+        return window
+    }
+
+    /// Edits a file without leaving the columns.
+    private func editInside(_ folder: URL, _ sketch: CGRect) async {
+        let made = folder.appendingPathComponent("Sketch copy.png")
+        await move(to: CGPoint(x: sketch.midX, y: sketch.midY), seconds: 0.3); await pause(400)
+        await doubleTap(); await pause(1500)
+        check(await buttonNamed("Make Smaller") != nil && buttonNamed("Plan.txt") != nil, "double-tapping Option on a file in a column opens its edits beside it: \(await buttons().map(\.label))")
+        await key(53); await pause(1000)
+        check(await buttonNamed("Make Smaller") == nil && buttonNamed("Plan.txt") != nil, "Escape closes the edits and leaves the columns")
+        await doubleTap(); await pause(1500)
+        await type("dup"); await pause(500); await key(36)
+        check(await appears(made), "an edit there makes its file")
+        check(await becomes { await buttonNamed("Sketch copy.png") != nil }, "which shows in the column: \(await buttons().map(\.label))")
+        if let undo = await restingButton("Undo", wait: { await pause($0) }) {
+            await click(undo)
+            let isGone = await becomes { !FileManager.default.fileExists(atPath: made.path) }
+            check(isGone, "Undo takes it away again")
+            let isOut = await becomes { await buttonNamed("Sketch copy.png") == nil && buttonNamed("Plan.txt") != nil }
+            check(isOut, "also from the column, which stays: \(await buttons().map(\.label))")
+        } else { check(false, "the note offers Undo") }
+        if let plan = await buttonNamed("Plan.txt") { await move(to: CGPoint(x: plan.midX, y: plan.midY), seconds: 0.4) }
+        await pause(800)
+    }
+
     private func intoFolder(_ finder: pid_t) async {
         let fm = FileManager.default, desktop = home.appendingPathComponent("Desktop"), papers = desktop.appendingPathComponent("Papers")
         let taken = desktop.appendingPathComponent("Plan.txt")
@@ -149,9 +186,15 @@ extension DemoDriver {
         var place = await desktopIcon("Papers", finder)
         for _ in 0..<5 where place == nil { await pause(1000); place = await desktopIcon("Papers", finder) }
         guard let icon = place else { check(false, "test setup: the folder shows on the desktop"); return }
+        // Something that only draws over the desktop, as desktop pets do.
+        let pet = overlay(at: icon.insetBy(dx: -60, dy: -60))
+        await pause(800)
         await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.5); await pause(400)
         await doubleTap(); await pause(1600)
-        guard let sketch = await buttonNamed("Sketch.png") else { check(false, "the folder opens in a column: \(await buttons().map(\.label))"); return }
+        let found = await buttonNamed("Sketch.png")
+        check(found != nil, "the folder opens in a column, also under another app's see-through window: \(await buttons().map(\.label))")
+        pet.orderOut(nil)
+        guard let sketch = found else { return }
         await click(sketch); await pause(600)
         let before = Set(windows().map(\.id))
         func preview() -> CGSize? { windows().first { !before.contains($0.id) && $0.size.width > 250 && $0.size.height > 200 }?.size }
@@ -159,6 +202,7 @@ extension DemoDriver {
         check(preview() != nil, "Space looks at a file in a folder: \(preview() ?? .zero)")
         await key(49, " "); await pause(1500)
         check(await becomes { preview() == nil }, "and again puts it away")
+        await editInside(papers, sketch)
         guard let plan = await buttonNamed("Plan.txt") else { check(false, "the column is still there"); return }
         await move(to: CGPoint(x: plan.midX, y: plan.midY), seconds: 0.4)
         await carry(to: CGPoint(x: 1500, y: 880))

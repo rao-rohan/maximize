@@ -67,8 +67,28 @@ enum FinderItem {
         if let dock = DockIcons.pid, let item = ask(dock), let role = (try? AXWindow.copy(item, kAXRoleAttribute)) as? String, role == kAXDockItemRole { return item }
         guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else { return nil }
         // Where no window is, there is the desktop.
-        if let top = ListedWindow.current().first(where: { $0.frame.contains(p) }), top.pid != finder { return nil }
+        if let top = topWindow(at: p), top.pid != finder { return nil }
         return ask(finder)
+    }
+
+    /// The window a person would say is there. Overlays that only draw over the desktop don't count.
+    private static func topWindow(at p: CGPoint) -> ListedWindow? { ListedWindow.current().first { $0.frame.contains(p) && ($0.appName == "Finder" || !isSeeThrough($0, at: p)) } }
+
+    /// Whether a window is only laid over others, as desktop pets and screen decorations are. The
+    /// window list can't tell. But such a window is of no kind macOS knows and has nothing in it at
+    /// this point, while the unusual windows of real apps have their controls there.
+    private static func isSeeThrough(_ w: ListedWindow, at p: CGPoint) -> Bool {
+        let known = [kAXStandardWindowSubrole, kAXDialogSubrole, kAXSystemDialogSubrole, kAXFloatingWindowSubrole, kAXSystemFloatingWindowSubrole]
+        let app = AXUIElementCreateApplication(w.pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        var found: AXUIElement?
+        switch AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &found) {
+        case .success:
+            guard let found, (try? AXWindow.copy(found, kAXRoleAttribute)) as? String == kAXWindowRole else { return found == nil }
+            return !known.contains((try? AXWindow.copy(found, kAXSubroleAttribute)) as? String ?? "")
+        case .noValue: return true // It says itself that nothing is there.
+        default: return false
+        }
     }
 
     /// Blocks on the app under the pointer, so call it on an AX queue.
@@ -96,16 +116,19 @@ enum FinderItem {
     struct Nearby {
         let window: CGRect?
         let folders: [(url: URL, frame: CGRect)]
+        /// What lay over that window without hiding it.
+        let over: Set<WindowKey>
         /// Nil as well if another window is there now, or this one has moved.
         func folder(at p: CGPoint) -> (url: URL, frame: CGRect)? {
-            guard let hit = folders.first(where: { $0.frame.contains(p) }), ListedWindow.current().first(where: { $0.frame.contains(p) })?.frame == window else { return nil }
+            guard let hit = folders.first(where: { $0.frame.contains(p) }), ListedWindow.current().first(where: { $0.frame.contains(p) && !over.contains($0.key) })?.frame == window else { return nil }
             return hit
         }
     }
     static func nearby(_ p: CGPoint) -> Nearby? {
         let end = ProcessInfo.processInfo.systemUptime + 0.5
         guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else { return nil }
-        let window = ListedWindow.current().first { $0.frame.contains(p) }
+        let window = topWindow(at: p)
+        let over = ListedWindow.current().prefix { $0.key != window?.key }.filter { $0.frame.contains(p) }.map(\.key)
         if let window, window.pid != finder { return nil }
         guard var list = element(at: p) else { return nil }
         for _ in 0..<8 {
@@ -123,7 +146,7 @@ enum FinderItem {
                 if let url = address(e), let frame = try? AXWindow.frame(of: e) { found.append((url, frame)) }
             } else if depth < 2 { next += children(e).map { ($0, depth + 1) } }
         }
-        return Nearby(window: window?.frame, folders: found.filter { isFolder($0.url) && (window?.frame.intersects($0.frame) ?? true) })
+        return Nearby(window: window?.frame, folders: found.filter { isFolder($0.url) && (window?.frame.intersects($0.frame) ?? true) }, over: Set(over))
     }
 
     /// The file at a point, with the rest of the selection if it is part of one.
