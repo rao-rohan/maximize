@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 import ScreenCaptureKit
 import SnapCore
 
@@ -8,12 +9,24 @@ enum CaptureError: Error { case timedOut, windowNotFound, displayNotFound, noRes
 /// Captures stay in memory only. Nothing here writes to disk.
 enum WindowCapture {
     static let timeout = 1.0
+    /// When the oldest request without an answer was made.
+    private static let unanswered = OSAllocatedUnfairLock<TimeInterval?>(initialState: nil)
 
     /// Includes windows that are off screen, because this app's overlay may be about to appear and
     /// has to be excluded from backgrounds.
     static func shareableContent() async throws -> SCShareableContent {
-        try await withDeadline { finish in
+        // An answer that takes long is the person's: macOS 15 and later ask again now and then.
+        // Another request would put a second question on top of the first.
+        let now = ProcessInfo.processInfo.systemUptime
+        let isWaiting = unanswered.withLock { since in
+            if let old = since, now - old < 60 { return now - old > timeout }
+            since = now
+            return false
+        }
+        guard !isWaiting else { throw CaptureError.timedOut }
+        return try await withDeadline { finish in
             SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, error in
+                unanswered.withLock { $0 = nil }
                 finish(result(content, error))
             }
         }

@@ -11,7 +11,12 @@ extension DemoDriver {
         _ = started
         letGoOfModifiers()
         // macOS asks about a new app that pictures the screen, on top of everything else.
-        if let allow = await systemButton(["Allow"], seconds: 4) { await click(allow); await pause(1000) }
+        // So does the program that records this, on macOS 15 more than once.
+        for _ in 0..<10 {
+            guard let allow = await systemButton(["Allow"], seconds: 3) else { break }
+            await click(allow)
+            await pause(1000)
+        }
         await login()
         await soundOutput()
         await song()
