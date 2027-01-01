@@ -65,20 +65,19 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
         AXUIElementPerformAction(button, kAXPressAction as CFString)
     }
 
-    /// The app's Window menu. macOS lists windows there from every desktop, and
-    /// choosing one is the public way to reach a window on another desktop.
-    static func windowMenu(pid: pid_t) -> [(title: String, item: AXUIElement)] {
+    /// The items of each of the app's menus, the last menu first. One of them, usually Window, lists
+    /// windows from every desktop, and choosing one is the public way to reach a window that is
+    /// elsewhere. Which menu that is has no name to go by.
+    static func menus(pid: pid_t) -> [[(title: String, item: AXUIElement)]] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
         func children(_ e: AXUIElement) -> [AXUIElement] { (try? copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] }
         guard let bar = related(app, kAXMenuBarAttribute) else { return [] }
-        for title in children(bar).reversed() { // It is near the end.
-            guard let menu = children(title).first else { continue }
-            let items = children(menu)
-            guard items.contains(where: { (try? copy($0, kAXIdentifierAttribute)) as? String == "performMiniaturize:" }) else { continue }
-            return items.compactMap { item in ((try? copy(item, kAXTitleAttribute)) as? String).map { ($0, item) } }
+        return children(bar).dropFirst().reversed().map { title in // Without the Apple menu.
+            (children(title).first.map(children) ?? []).compactMap { item in
+                ((try? copy(item, kAXTitleAttribute)) as? String).flatMap { $0.isEmpty ? nil : ($0, item) }
+            }
         }
-        return []
     }
 
     static func activate(pid: pid_t) {

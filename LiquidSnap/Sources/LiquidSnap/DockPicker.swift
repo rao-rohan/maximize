@@ -5,7 +5,7 @@ import SnapCore
 @MainActor
 final class DockPicker {
     private struct Choice {
-        enum Place { case here(AXWindow), elsewhere(AXUIElement) }
+        enum Place { case here(AXWindow), elsewhere(AXUIElement?) }
         let title: String
         let key: WindowKey?
         let place: Place
@@ -379,14 +379,23 @@ final class DockPicker {
         let known = Set(here.compactMap(\.windowID))
         let others = ListedWindow.elsewhere(pid: pid).filter { !known.contains($0.key) && $0.frame.width >= 160 && $0.frame.height >= 100 }
         if !others.isEmpty {
-            let menu = await AXQueues.run(pid: pid) { AXWindow.windowMenu(pid: pid) }
             // Those on this desktop take their place in the menu first.
-            let places = WindowTitles.places(of: here.map(\.title) + others.map(\.title), in: menu.map(\.title)).dropFirst(here.count)
-            // Apps keep hidden helper windows; the real ones are in the menu.
-            for case (let w, let place?) in zip(others, places) {
-                result.append(Choice(title: w.title, key: w.key, place: .elsewhere(menu[place].item), note: String(localized: "Other desktop")))
+            let titles = here.map(\.title) + others.map(\.title)
+            let menus = await AXQueues.run(pid: pid) { AXWindow.menus(pid: pid) }
+            for menu in menus {
+                let places = WindowTitles.places(of: titles, in: menu.map(\.title)).dropFirst(here.count)
+                guard places.contains(where: { $0 != nil }) else { continue }
+                // Apps keep hidden helper windows; the real ones are in the menu.
+                for case (let w, let place?) in zip(others, places) {
+                    result.append(Choice(title: w.title, key: w.key, place: .elsewhere(menu[place].item), note: String(localized: "Other desktop")))
+                }
+                break
             }
-            Log.note("windows elsewhere: \(others.count), found in the menu: \(places.compactMap { $0 }.count) of \(menu.count)")
+            // Not every app lists its windows. Its only one comes forward with the app itself.
+            if result.isEmpty, others.count == 1 {
+                result.append(Choice(title: others[0].title, key: others[0].key, place: .elsewhere(nil), note: String(localized: "Other desktop")))
+            }
+            Log.note("windows elsewhere: \(others.count), offered: \(result.count - here.count), menus: \(menus.map(\.count))")
         }
         return result
     }
@@ -512,7 +521,7 @@ final class DockPicker {
             Task {
                 await AXQueues.run(pid: pid) {
                     AXWindow.activate(pid: pid)
-                    AXUIElementPerformAction(item, kAXPressAction as CFString)
+                    if let item { AXUIElementPerformAction(item, kAXPressAction as CFString) }
                 }
             }
             panel.tuck { _ in home }

@@ -148,7 +148,7 @@ extension DemoDriver {
         await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.5)
         await pause(2200)
         let found = await cards()
-        let listed = ListedWindow.elsewhere(pid: window.pid).map(\.title), menu = await AXQueues.run(pid: window.pid) { AXWindow.windowMenu(pid: window.pid).map(\.title) }
+        let listed = ListedWindow.elsewhere(pid: window.pid).map(\.title), menu = await AXQueues.run(pid: window.pid) { AXWindow.menus(pid: window.pid).map { $0.map(\.title) } }
         say("      windows elsewhere: \(listed), menu: \(menu)")
         check(found.contains { $0.label.contains("bash") }, "resting on its app in the Dock shows it all the same: \(found.map(\.label))")
         if let card = found.first(where: { $0.label.contains("bash") }) {
