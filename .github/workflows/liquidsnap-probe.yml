@@ -27,6 +27,9 @@ jobs:
           for kv in CFBundleIdentifier=com.example.barprobe CFBundleName=BarProbe CFBundleExecutable=BarProbe CFBundlePackageType=APPL; do plutil -insert "${kv%%=*}" -string "${kv#*=}" $app/Contents/Info.plist; done
           plutil -insert LSUIElement -bool true $app/Contents/Info.plist
           codesign -s - -f $app
+          csrutil status; for db in "/Library" "$HOME/Library"; do sudo sqlite3 "$db/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access where service like '%AppData%' or service like '%AllFiles%'" || true; done
+          # A tool outside any bundle has an icon too.
+          cp /tmp/bar-probe /tmp/LooseTool; /tmp/LooseTool app > /dev/null 2>&1 &
           perl -e 'alarm 30; exec @ARGV' open $app --args app; sleep 8
           perl -e 'alarm 90; exec @ARGV' /tmp/bar-probe study out 2>&1 | tee out/probe.log
           # As an app of its own, with only the rights macOS gives any new app.

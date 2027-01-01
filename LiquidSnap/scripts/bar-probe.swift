@@ -130,3 +130,35 @@ for (n, way) in ways.enumerated() {
     way.2(on); wait(4)
     say("  on: reads \(allowed(list(way.1()))), file says \(allowed(list(outer()?[key] as? Data))); \(place())"); shot("\(n + 1)-on")
 }
+
+// What is left of an icon that is switched off.
+func windowsAtTop() -> [String] {
+    (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter { ((($0[kCGWindowBounds as String] as? [String: Any])?["Y"] as? CGFloat) ?? 99) < 5 }
+        .map { w in let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+            return "\(w[kCGWindowOwnerName as String] ?? "?")/\(w[kCGWindowName as String] ?? "-") level \(w[kCGWindowLayer as String] ?? 0) x \(b["X"] ?? 0) w \(b["Width"] ?? 0) h \(b["Height"] ?? 0)" }
+}
+func press() -> String {
+    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: probe).first else { return "not running" }
+    var bar: CFTypeRef?, kids: CFTypeRef?
+    AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier), "AXExtrasMenuBar" as CFString, &bar)
+    guard let bar else { return "no bar" }
+    AXUIElementCopyAttributeValue(bar as! AXUIElement, kAXChildrenAttribute as CFString, &kids)
+    guard let first = (kids as? [AXUIElement])?.first else { return "no icon" }
+    AXUIElementSetMessagingTimeout(first, 2)
+    return "\(AXUIElementPerformAction(first, kAXPressAction as CFString).rawValue)"
+}
+func escape() { for d in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: d)?.post(tap: .cghidEventTap) }; wait(1) }
+func fullShot(_ name: String) {
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-x", out.appendingPathComponent(name + ".png").path]
+    try? p.run(); for _ in 0..<50 where p.isRunning { wait(0.1) }
+}
+say("== menus and windows")
+say("  entries now:"); for x in list(ways[0].1()) ?? [] { say("  \(x)".replacingOccurrences(of: "\n", with: " ")) }
+for w in windowsAtTop() { say("  on:  \(w)") }
+say("  press while on \(press())"); wait(1); fullShot("menu-on"); escape()
+if let now = ways[0].1(), let off = changed(now, to: false), let on = changed(now, to: true) {
+    ways[0].2(off); wait(3)
+    for w in windowsAtTop() { say("  off: \(w)") }
+    say("  press while off \(press())"); wait(1); fullShot("menu-off"); escape()
+    ways[0].2(on); wait(2)
+}
