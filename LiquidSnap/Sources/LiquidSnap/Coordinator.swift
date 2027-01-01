@@ -254,6 +254,7 @@ final class Coordinator {
             // While a bridge shows, every frame already reads the window list. Reading it is the
             // costliest part of a drag, so don't do it again for the event.
             if drag?.stage?.isRunning != true { updateDrag() }
+            catchUp()
         case .leftMouseUp:
             drag?.option = option
             updateDrag()
@@ -261,6 +262,21 @@ final class Coordinator {
         default: break
         }
     }
+
+    /// The system can move the window a moment after the pointer's last event. With the pointer then
+    /// held still nothing else would say so, and the other windows would stay behind.
+    private func catchUp() {
+        lateUpdate?.cancel()
+        guard let current = drag else { return }
+        lateUpdate = Task { @MainActor [weak self] in
+            for wait in [60, 140, 300, 600] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard !Task.isCancelled, let self, self.drag === current, !self.busy else { return }
+                self.updateDrag()
+            }
+        }
+    }
+    private var lateUpdate: Task<Void, Never>?
 
     private func updateDrag() {
         guard let drag else { return }

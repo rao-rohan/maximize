@@ -620,7 +620,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await AXQueues.run(pid: finder) { for w in AXWindow.windows(pid: finder, appName: "Finder") where w.windowID != third.windowID { w.setMinimized(true) }; third.setMinimized(false) }
         await pause(2500)
         await place(main, CGRect(x: 180, y: 120, width: 480, height: 480)); await place(second, CGRect(x: 1100, y: 200, width: 480, height: 330))
-        await place(third, CGRect(x: 1060, y: 600, width: 700, height: 340))
+        await place(third, CGRect(x: 1060, y: 640, width: 760, height: 320))
         for w in [main, second, third] { await AXQueues.run(pid: w.pid) { w.raise() } }
         await pause(800)
         func join(_ w: AXWindow, to edge: CGRect) async {
