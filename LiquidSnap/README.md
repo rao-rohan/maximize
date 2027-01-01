@@ -68,13 +68,15 @@ springs, saved frames, preferences, and the rules for the Dock, folders, edits, 
 
 - `AppController`, `SettingsView`: menu, settings, welcome guide
 - `Pointer`, `HotKey`, `FileDrag`: input
-- `Coordinator`: joining, undo, frames, the Dock. `Stage` and `RimRenderer` (Metal) draw it
+- `Coordinator`: joining and undo, with an extension each for the glass strips (`+Dividers`), names,
+  layouts and frames (`+Groups`), and melting (`+Dock`). `Stage` and `RimRenderer` (Metal) draw it
 - `MorphPanel`, `Glass`: springing drops of glass, used by everything below
 - `DockPicker`, `FolderColumns`, `EditPanel`, `EdgeShelf`, `MenuBar`: one file per place
 - `PhotoEdits`, `MediaEdits`, `PDFEdits`, `FileWork`, `Scripts`: work on files
 - `WindowCapture`, `AXWindow`, `WindowList`, `WindowEvents`: system adapters
 - `PrivateWindowID`: the only private symbol, looked up at run time, with a fallback
-- `DemoDriver`, `EditCheck`, `SettingsPictures`: the tests that run on a real Mac
+- `QuickLook`: the system's preview, for the edge and the columns
+- `Testing`: what the runs on a real Mac use. It is left out unless `LIQUIDSNAP_DRIVE=1` is set when building
 
 To animate, the app covers the display with a capture of everything except the moving windows, puts
 snapshots of those windows on top, and resizes the real ones out of sight. Then it fades out.

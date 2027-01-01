@@ -29,7 +29,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Layouts: Columns | tested |
 | Layouts: Grid, Main + stack, Bento | tested with three windows |
 | Save a frame, open it from the edge | tested |
-| Open a frame from the menu or settings; rename, update, delete; apps that were quit or are missing | tested: opening from the edge with an app that had quit, rename, update, delete. Built: apps that are missing |
+| Open a frame from the menu or settings; rename, update, delete; apps that were quit or are missing | tested: opening from the edge, with an app that had quit and with one that isn't installed; rename, update, delete |
 | Frame name on the glass: when pointing, always, never | tested |
 
 ## Find a window
@@ -49,7 +49,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Folders in the Dock and the sidebar | tested |
 | New folder; Option copies | tested |
 | Shortcut on a folder: keys and going through it | tested |
-| Quick Look; dragging a file out of the columns | built |
+| Quick Look; dragging a file out of the columns | tested |
 
 ## Quick file edits
 | Feature | Status |
@@ -59,7 +59,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Blurring faces | built (no face to test with) |
 | AVIF | tested on macOS 26. macOS 15 can't write it, and it isn't offered there |
 | Pages, Numbers and Keynote to PDF | built (the apps aren't on the test Macs) |
-| Share menu, signature drawing, cover and timeline editors | built |
+| Share menu, signature drawing, cover and timeline editors (trim, GIF) | tested |
 
 ## Menu bar
 | Feature | Status |
@@ -77,8 +77,9 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Screenshots land there; drag out to a window or the desktop | tested |
 | Search by name or by the words in the picture | tested |
 | Saved frames in a row at the top | tested |
-| AirDrops, another folder, Bring In | built (AirDrop needs a second device) |
-| Peek, days, Keep, several at once, keys, menu, clearing out | built (days and clearing out have unit tests) |
+| AirDrops, another folder, Bring In | tested. AirDrop with a file marked the way macOS marks one, since a real AirDrop needs a second device |
+| Peek and dragging from it, Keep, several at once, keys, menu | tested |
+| Days, clearing out after a while | unit tests |
 
 ## Everything else
 | Feature | Status |
