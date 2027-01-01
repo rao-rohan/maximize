@@ -63,6 +63,20 @@ final class GroupLayoutTests: XCTestCase {
         XCTAssertEqual(g.stretching(.right, by: CGPoint(x: 5000, y: 0), visible: visible).rect.maxX, visible.maxX)
     }
 
+    func testAMuchNearerWindowTakesABridgeOver() {
+        var e = SnapEngine(bridgeDistance: 120)
+        let below = CGRect(x: 1060, y: 600, width: 700, height: 340), beside = CGRect(x: 180, y: 120, width: 560, height: 480)
+        let targets: [WindowKey: CGRect] = [1: below, 2: beside]
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGRect { CGRect(x: x, y: y, width: 560, height: 330) }
+        XCTAssertEqual(e.update(dragged: at(1100, 200), targets: targets)?.target, 1)
+        // 110 points from the one it began with, 70 from the other: not enough to change.
+        XCTAssertEqual(e.update(dragged: at(810, 160), targets: targets)?.target, 1)
+        // 130 from one, 30 from the other.
+        XCTAssertEqual(e.update(dragged: at(770, 140), targets: targets), SnapCandidate(target: 2, edge: .right, distance: 30))
+        // And it doesn't jump back a moment later.
+        XCTAssertEqual(e.update(dragged: at(800, 155), targets: targets)?.target, 2)
+    }
+
     func testDroppingAbove() throws {
         var e = SnapEngine(bridgeDistance: 100)
         let main = CGRect(x: 100, y: 500, width: 600, height: 400)

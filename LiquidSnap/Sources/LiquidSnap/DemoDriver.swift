@@ -19,7 +19,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             if CommandLine.arguments.contains("--drive-prepare") { // Settings for the next copy to start with.
                 var p = Preferences(saved: UserDefaults.standard.data(forKey: "preferences"))
                 if CommandLine.arguments.contains("--limits") {
-                    p.shortcut = .doubleTap(.control); p.joinLimit = 2; p.frameName = .never; p.dockOnRest = false
+                    p.shortcut = .doubleTap(.command); p.joinLimit = 2; p.frameName = .never; p.dockOnRest = false
                 } else {
                     p.shortcut = .keys(code: 40, modifiers: Shortcut.control | Shortcut.option | Shortcut.command, label: "⌃⌥⌘K")
                     p.barApps = MenuBar.canPutAway; p.barEdge = "right"; p.dockOnRest = false
@@ -610,7 +610,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     }
 
     /// The most windows that may join, a name that never shows, deleting a frame, double-tapping
-    /// Control, and Escape.
+    /// Command, and Escape.
     private func limits() async {
         _ = started
         letGoOfModifiers()
@@ -619,7 +619,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
               let third = await AXQueues.run(pid: finder, { AXWindow.windows(pid: finder, appName: "Finder", minimizedToo: true).filter { $0.windowID != nil } }).first else { check(false, "test setup: three windows"); return }
         await AXQueues.run(pid: finder) { for w in AXWindow.windows(pid: finder, appName: "Finder") where w.windowID != third.windowID { w.setMinimized(true) }; third.setMinimized(false) }
         await pause(2500)
-        await place(main, CGRect(x: 180, y: 120, width: 560, height: 480)); await place(second, CGRect(x: 1100, y: 200, width: 560, height: 330))
+        await place(main, CGRect(x: 180, y: 120, width: 480, height: 480)); await place(second, CGRect(x: 1100, y: 200, width: 480, height: 330))
         await place(third, CGRect(x: 1060, y: 600, width: 700, height: 340))
         for w in [main, second, third] { await AXQueues.run(pid: w.pid) { w.raise() } }
         await pause(800)
@@ -631,7 +631,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         }
         if let m = frame(main) { await join(second, to: m); await pause(2400) }
         guard let m = frame(main), let s = frame(second), let t = frame(third) else { check(false, "test setup: all on screen"); return }
-        check(abs(s.minX - m.maxX - 10) <= 2, "two may join: \(m) \(s)")
+        check(abs(s.minX - m.maxX - 10) <= 2, "two may join, though the bridge began with a third window: \(m) \(s)")
 
         NSRunningApplication(processIdentifier: finder)?.activate()
         await pause(600)
@@ -670,14 +670,14 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         check(frame(main) == m && frame(second) == s, "its windows stay as they were")
         await move(to: CGPoint(x: 1300, y: 760), seconds: 0.4); await pause(1500)
 
-        // Control instead of Option.
+        // Command instead of Option. Not Control: twice is also macOS's shortcut for Dictation.
         guard let dock = DockIcons.pid, let icon = await AXQueues.run(pid: dock, { DockIcons.frame(appName: "Finder", dock: dock) }) else { check(false, "test setup: Finder in the Dock"); return }
         await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.5); await pause(900)
         await doubleTap(); await pause(1500)
-        check(await cards().isEmpty, "set to Control, Option does nothing")
-        await doubleTap(59, .maskControl); letGoOfModifiers(); await pause(1800)
+        check(await cards().isEmpty, "set to Command, Option does nothing")
+        await doubleTap(55, .maskCommand); letGoOfModifiers(); await pause(1800)
         let all = await cards().filter(\.shown)
-        check(all.count > 1, "double-tapping Control shows the windows: \(all.map(\.label))")
+        check(all.count > 1, "double-tapping Command shows the windows: \(all.map(\.label))")
         guard all.count > 1 else { return }
         await type("zzz"); await pause(900)
         check(await cards().filter(\.shown).isEmpty, "typing what no window is called leaves none")

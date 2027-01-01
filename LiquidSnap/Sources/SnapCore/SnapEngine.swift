@@ -20,6 +20,9 @@ public struct SnapEngine: Sendable {
     public var bridgeDistance: CGFloat
     /// A bridge breaks at this multiple of the distance at which it forms, so it can't flicker.
     public var releaseFactor: CGFloat = 1.3
+    /// Another window takes a bridge over once it is this much nearer, in points, and no more than
+    /// half as far away. Less than that, and the bridge would jump back and forth.
+    public var takeoverMargin: CGFloat = 24
     public var maximumOverlap: CGFloat = 40
     /// How far over a stackable target a window may be dropped to go below or above it, as a fraction of the
     /// target's height. The system stops windows short of the screen's bottom, so there is often
@@ -43,12 +46,6 @@ public struct SnapEngine: Sendable {
         func allowedOverlap(_ key: WindowKey, _ frame: CGRect, _ edge: SnapEdge) -> CGFloat {
             (edge == .bottom || edge == .top) && stackable.contains(key) ? max(maximumOverlap, frame.height * stackOverlap) : maximumOverlap
         }
-        if let held = current, let frame = targets[held.target], edges(held.target).contains(held.edge),
-           let d = Self.distance(dragged, frame, held.edge, overlap: 0.15),
-           d <= bridgeDistance * releaseFactor, d >= -allowedOverlap(held.target, frame, held.edge) * releaseFactor {
-            current = SnapCandidate(target: held.target, edge: held.edge, distance: d)
-            return current
-        }
         let found = targets.flatMap { key, frame in
             edges(key).compactMap { edge -> SnapCandidate? in
                 guard let d = Self.distance(dragged, frame, edge, overlap: 0.3),
@@ -57,7 +54,15 @@ public struct SnapEngine: Sendable {
             }
         }
         // The key breaks ties, because dictionary order varies between calls.
-        current = found.min { (abs($0.distance), $0.target) < (abs($1.distance), $1.target) }
+        let nearest = found.min { (abs($0.distance), $0.target) < (abs($1.distance), $1.target) }
+        if let held = current, let frame = targets[held.target], edges(held.target).contains(held.edge),
+           let d = Self.distance(dragged, frame, held.edge, overlap: 0.15),
+           d <= bridgeDistance * releaseFactor, d >= -allowedOverlap(held.target, frame, held.edge) * releaseFactor {
+            let taken = nearest.map { d > 0 && $0.target != held.target && abs($0.distance) + takeoverMargin <= d && abs($0.distance) * 2 <= d } ?? false
+            current = taken ? nearest : SnapCandidate(target: held.target, edge: held.edge, distance: d)
+            return current
+        }
+        current = nearest
         return current
     }
 

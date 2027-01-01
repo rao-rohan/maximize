@@ -100,6 +100,8 @@ Those Macs have one display at 1x and 60 Hz, so Retina, 120 Hz and several displ
   shifts every measured radius.
 - macOS 15 and later has its own tiling on Option-drag and at screen edges, which can overlap.
 - Menu bar apps can't be put away on macOS 26 or 27.
+- Double-tapping Control is also macOS's shortcut for Dictation. Choosing it here means switching
+  that off in System Settings > Keyboard.
 - Melting needs the Dock at the bottom and showing.
 - Reading a screenshot's words takes from a few seconds to over half a minute on an old Mac.
 - AX runs on one background queue per app. A developer reported in 2020 that Apple support called
