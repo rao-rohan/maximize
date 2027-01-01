@@ -31,7 +31,11 @@ extension Coordinator {
     func closePill() { pill.close(); pill.isPersistent = false; pillBox = nil; pillDwell.reset(); pillTimer?.cancel() }
 
     func updatePersistentPill() {
-        if let pillBox, !pillBox.isVisible { closePill() }
+        // Layouts stay open to try another, even when one leaves the group partly covered.
+        if let pillBox, !pillBox.isVisible {
+            let isStillThere = !pillBox.isCollapsed && boxes.contains { $0 === pillBox }
+            if !(pill.showsLayouts && isStillThere) { closePill() }
+        }
         guard preferences.frameName == .always, !pill.isOpen, let box = boxes.first(where: { $0.isVisible && frames[$0.frameID] != nil }) else { return }
         showPill(box, at: CGPoint(x: box.group.rect.midX, y: box.group.rect.minY))
         pill.isPersistent = true

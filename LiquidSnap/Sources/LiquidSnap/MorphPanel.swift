@@ -114,6 +114,16 @@ final class MorphPanel: NSPanel {
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool { onKey(event) || super.performKeyEquivalent(with: event) }
 
+    /// Text fields here are typed into while a file is held over them. An ordinary editor takes the
+    /// file and writes its path into the name.
+    private lazy var editor = Editor()
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? { editor }
+    private final class Editor: NSTextView {
+        convenience init() { self.init(frame: .zero); isFieldEditor = true }
+        override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [] }
+        override func updateDragTypeRegistration() { unregisterDraggedTypes() }
+    }
+
     func local(_ global: CGRect, _ space: ScreenSpace) -> CGRect { space.flip(global).offsetBy(dx: -frame.minX, dy: -frame.minY) }
 
     /// - Parameter parent: a drop the new ones flow out from under. On top, they would cover the

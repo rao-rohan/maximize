@@ -84,10 +84,17 @@ enum FinderItem {
         var found: AXUIElement?
         switch AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &found) {
         case .success:
-            guard let found, (try? AXWindow.copy(found, kAXRoleAttribute)) as? String == kAXWindowRole else { return found == nil }
-            return !known.contains((try? AXWindow.copy(found, kAXSubroleAttribute)) as? String ?? "")
+            guard let found else { return true }
+            let role = (try? AXWindow.copy(found, kAXRoleAttribute)) as? String
+            if role == kAXApplicationRole { return true } // The app, but none of its windows.
+            let subrole = (try? AXWindow.copy(found, kAXSubroleAttribute)) as? String
+            if role == kAXWindowRole, !known.contains(subrole ?? "") { return true }
+            Log.note("a window is in the way: \(role ?? "no role"), \(subrole ?? "no subrole")")
+            return false
         case .noValue: return true // It says itself that nothing is there.
-        default: return false
+        case let error:
+            Log.note("a window is in the way and doesn't say what it is: \(error.rawValue)")
+            return false
         }
     }
 

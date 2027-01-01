@@ -507,16 +507,18 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     /// However fast the hand, joined windows stay together. Command takes one out.
     private func takeOut(_ main: AXWindow, _ second: AXWindow, _ size: CGSize) async {
         func together() -> Bool { frame(main).flatMap { m in frame(second).map { abs($0.minX - m.maxX - 10) <= 3 && abs($0.minY - m.minY) <= 3 } } ?? false }
-        guard let m = frame(main), let s = frame(second) else { check(false, "still on screen"); return }
+        guard let m = frame(main) else { check(false, "still on screen"); return }
         await grab(second)
         await drag(by: CGPoint(x: 380, y: 60), seconds: 0.12)
         await release()
-        check(await becomes { together() && frame(main).map { abs($0.minX - m.minX - 380) <= 4 } == true }, "pulled away fast, they stay together: \(frame(main) ?? .null) \(frame(second) ?? .null)")
+        // macOS itself drops the start of such a drag, so how far they went differs.
+        check(await becomes { together() && frame(main).map { $0.minX - m.minX > 150 } == true }, "pulled away fast, they stay together: \(frame(main) ?? .null) \(frame(second) ?? .null)")
         await pause(1200)
         await grab(second)
         await drag(by: CGPoint(x: -380, y: -60), seconds: 0.5)
         await release()
         await pause(1500)
+        guard let s = frame(second) else { check(false, "still on screen"); return }
         command = true
         await grab(second)
         await drag(by: CGPoint(x: 30, y: 10), seconds: 0.5)
@@ -552,6 +554,8 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await grab(second)
         await drag(by: CGPoint(x: -cursor.x, y: 400 - cursor.y), seconds: 1)
         await hover(900)
+        await drag(by: CGPoint(x: -cursor.x, y: 1), seconds: 0.3) // macOS tiles only right at the edge.
+        await pause(400)
         await release()
         func isTiled() -> Bool { frame(second).map { $0.minX < 20 && $0.height > 700 } ?? false }
         let tiled = await becomes(within: 4000) { isTiled() }

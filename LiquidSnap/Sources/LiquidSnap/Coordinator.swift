@@ -279,6 +279,13 @@ final class Coordinator {
             if type == .leftMouseUp { missed?.droppedAt = point }
             return
         }
+        // Taken during the animation, held still, and let go after it.
+        if type == .leftMouseUp, drag == nil, missed != nil {
+            missed?.option = option
+            missed?.droppedAt = point
+            pickUpMissed()
+            return
+        }
         if type == .leftMouseDragged, drag == nil, let key = missed?.window.key, box(with: key) == nil {
             drag = ListedWindow.current().first { $0.key == key }.map { Drag($0, stages: stages, option: option, tuning: tuning) }
         }
