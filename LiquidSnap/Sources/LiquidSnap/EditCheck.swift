@@ -84,6 +84,17 @@ enum EditCheck {
         print("note  no picture with a subject to try, of \(found.count)")
     }
 
+    /// One page with an address on it.
+    static func letter(_ url: URL) throws {
+        var page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        guard let c = CGContext(url as CFURL, mediaBox: &page, nil) else { throw EditError.failed }
+        c.beginPDFPage(nil)
+        write("Agreement", 24, at: CGPoint(x: 72, y: 700), c)
+        write("Prepared for Emma Thompson, emma@example.com", 14, at: CGPoint(x: 72, y: 640), c)
+        c.endPDFPage()
+        c.closePDF()
+    }
+
     private static func pdfs(_ dir: URL) throws {
         let file = dir.appendingPathComponent("quote.pdf")
         var page = CGRect(x: 0, y: 0, width: 612, height: 792)
@@ -138,7 +149,7 @@ enum EditCheck {
         try file.write(from: b)
     }
 
-    private static func movie(_ url: URL, size: CGSize, seconds: Int, sound: URL?) async throws {
+    static func movie(_ url: URL, size: CGSize, seconds: Int, sound: URL?) async throws {
         let raw = url.deletingLastPathComponent().appendingPathComponent("raw-\(UUID().uuidString).mov")
         let writer = try AVAssetWriter(outputURL: raw, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height,

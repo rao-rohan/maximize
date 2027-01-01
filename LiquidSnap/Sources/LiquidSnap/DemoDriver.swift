@@ -33,18 +33,18 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 extra?.button?.title = "Tx"
                 return
             }
-            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else if CommandLine.arguments.contains("--drive-limits") { await limits() } else { await run() }
+            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else if CommandLine.arguments.contains("--drive-limits") { await limits() } else if CommandLine.arguments.contains("--drive-editors") { await editors() } else { await run() }
             print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
             fflush(stdout)
             exit(failures == 0 ? 0 : 1)
         }
     }
 
-    private func say(_ text: String) {
+    func say(_ text: String) {
         print(String(format: "%6.2fs  %@", (clock.now - started) / .seconds(1), text)); fflush(stdout)
     }
-    private func check(_ ok: Bool, _ text: String) { say((ok ? "ok    " : "FAIL  ") + text); if !ok { failures += 1 } }
-    private func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    func check(_ ok: Bool, _ text: String) { say((ok ? "ok    " : "FAIL  ") + text); if !ok { failures += 1 } }
+    func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
 
     private func run() async {
         _ = started
@@ -206,7 +206,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         return (end[0], end[1], end[2])
     }
 
-    private func click(_ r: CGRect) async {
+    func click(_ r: CGRect) async {
         await move(to: CGPoint(x: r.midX, y: r.midY), seconds: 0.4)
         await pause(150)
         await press()
@@ -288,9 +288,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     }
 
     /// Every button LiquidSnap shows, as another app sees them, through Accessibility.
-    private func buttons() async -> [(label: String, frame: CGRect)] { await elements(kAXButtonRole) }
+    func buttons() async -> [(label: String, frame: CGRect)] { await elements(kAXButtonRole) }
 
-    private func elements(_ role: String) async -> [(label: String, frame: CGRect)] {
+    func elements(_ role: String) async -> [(label: String, frame: CGRect)] {
         let me = ProcessInfo.processInfo.processIdentifier
         let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         guard let pid = list.first(where: { $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowOwnerPID as String] as? Int32 != me })?[kCGWindowOwnerPID as String] as? Int32 else { return [] }
@@ -747,7 +747,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     // MARK: Files and edges
 
-    private var home: URL { FileManager.default.homeDirectoryForCurrentUser }
+    var home: URL { FileManager.default.homeDirectoryForCurrentUser }
 
     private func files() async {
         _ = started
@@ -759,7 +759,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await menuBar()
     }
 
-    private func buttonNamed(_ prefix: String) async -> CGRect? { await buttons().first { $0.label.hasPrefix(prefix) }?.frame }
+    func buttonNamed(_ prefix: String) async -> CGRect? { await buttons().first { $0.label.hasPrefix(prefix) }?.frame }
 
     /// Drags a file through nested folders, then takes it out again.
     private func folders() async {
@@ -924,7 +924,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     }
 
     /// A synthetic shortcut can leave its modifiers held for everything after it.
-    private func letGoOfModifiers() {
+    func letGoOfModifiers() {
         let e = CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: false)
         e?.type = .flagsChanged; e?.flags = []
         e?.post(tap: .cghidEventTap)
@@ -1094,7 +1094,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         return small.min { a, b in a.minX < b.minX }
     }
 
-    private func doubleTap(_ key: CGKeyCode = 58, _ flag: CGEventFlags = .maskAlternate) async {
+    func doubleTap(_ key: CGKeyCode = 58, _ flag: CGEventFlags = .maskAlternate) async {
         for _ in 0..<2 {
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
@@ -1166,7 +1166,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     private func shelfItems() async -> [(label: String, frame: CGRect)] { await elements(kAXImageRole).filter { $0.frame.width > 100 } }
 
-    private func key(_ code: CGKeyCode, _ text: String? = nil, _ flags: CGEventFlags = []) async {
+    func key(_ code: CGKeyCode, _ text: String? = nil, _ flags: CGEventFlags = []) async {
         for down in [true, false] {
             let key = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
             key?.flags = flags
@@ -1178,7 +1178,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         }
         await pause(90)
     }
-    private func type(_ text: String) async { for c in text { await key(0, String(c)) } }
+    func type(_ text: String) async { for c in text { await key(0, String(c)) } }
 
     // MARK: Windows
 
@@ -1213,7 +1213,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     // MARK: Mouse
 
-    private var cursor = CGPoint(x: 400, y: 400)
+    var cursor = CGPoint(x: 400, y: 400)
 
     private var option = false
     private func post(_ type: CGEventType) {
@@ -1221,8 +1221,8 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         e?.flags = option ? .maskAlternate : [] // Otherwise the last shortcut's modifiers stay held, and Finder copies.
         e?.post(tap: .cghidEventTap)
     }
-    private func press() async { post(.leftMouseDown); await pause(60) }
-    private func release() async { post(.leftMouseUp); await pause(30) }
+    func press() async { post(.leftMouseDown); await pause(60) }
+    func release() async { post(.leftMouseUp); await pause(30) }
 
     /// Takes hold of the title bar near its right end, clear of tabs and traffic lights.
     private func grab(_ w: AXWindow) async {
@@ -1243,8 +1243,8 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func move(to p: CGPoint, seconds: Double) async { await travel(to: p, seconds, .mouseMoved) }
-    private func drag(by d: CGPoint, seconds: Double) async {
+    func move(to p: CGPoint, seconds: Double) async { await travel(to: p, seconds, .mouseMoved) }
+    func drag(by d: CGPoint, seconds: Double) async {
         await travel(to: CGPoint(x: cursor.x + d.x, y: cursor.y + d.y), seconds, .leftMouseDragged)
     }
 

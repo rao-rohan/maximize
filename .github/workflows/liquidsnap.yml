@@ -17,7 +17,7 @@ jobs:
         os: [macos-26, macos-26-intel, macos-15-intel]
     name: e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: LiquidSnap
@@ -190,6 +190,23 @@ jobs:
           kill -0 $app || { echo "app crashed"; status=1; }
           kill $app
           defaults delete LiquidSnap preferences
+          exit $status
+      - name: Editors, sharing and Quick Look
+        if: always() && steps.icons.outcome == 'success'
+        timeout-minutes: 6
+        run: |
+          bin="$(swift build -c release --show-bin-path)/LiquidSnap"
+          LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 -catchScreenshots 1 > out/app-editors.log 2>&1 & app=$!
+          sleep 4
+          screencapture -v -V 130 -x out/editors.mov & recorder=$!
+          sleep 1
+          status=0
+          perl -e 'alarm 170; exec @ARGV' "$bin" --drive-editors > out/editors.log 2>&1 || status=$?
+          cat out/editors.log; echo ---; cat out/app-editors.log
+          (sleep 60; kill -INT $recorder 2>/dev/null) & wait $recorder || true
+          kill -0 $app || { echo "app crashed"; status=1; }
+          kill $app
+          defaults delete LiquidSnap signature 2>/dev/null || true
           exit $status
       - name: Pictures of the settings
         if: always()
