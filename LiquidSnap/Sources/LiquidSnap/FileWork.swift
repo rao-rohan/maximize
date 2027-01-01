@@ -93,6 +93,9 @@ enum FinderItem {
             return false
         case .noValue: return true // It says itself that nothing is there.
         case let error:
+            // An app that answers, only not about this point, has nothing there. One that doesn't
+            // answer at all may well have a window there.
+            if error == .notImplemented, (try? AXWindow.copy(app, kAXRoleAttribute)) as? String == kAXApplicationRole { return true }
             Log.note("a window is in the way and doesn't say what it is: \(error.rawValue)")
             return false
         }

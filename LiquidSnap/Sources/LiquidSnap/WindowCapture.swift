@@ -49,8 +49,7 @@ enum WindowCapture {
         let k = min(1, max(size.width / whole.width, size.height / whole.height))
         let config = configuration(size: CGSize(width: whole.width * k, height: whole.height * k), scale: scale)
         config.ignoreShadowsSingleWindow = true
-        // Nothing waits for these, and macOS 15 is slow with minimized windows.
-        return try await image(filter, config, within: 8)
+        return try await image(filter, config)
     }
 
     /// The most common colour in the lower half of a window: its page or background.
@@ -123,8 +122,8 @@ enum WindowCapture {
         return config
     }
 
-    private static func image(_ filter: SCContentFilter, _ config: SCStreamConfiguration, within limit: TimeInterval = timeout) async throws -> CGImage {
-        try await withDeadline(limit) { finish in
+    private static func image(_ filter: SCContentFilter, _ config: SCStreamConfiguration) async throws -> CGImage {
+        try await withDeadline { finish in
             SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, error in
                 finish(result(image, error))
             }
@@ -138,7 +137,6 @@ enum WindowCapture {
 
     /// Returns at the deadline even if the system never calls back; a late result is dropped.
     private static func withDeadline<T>(
-        _ limit: TimeInterval = timeout,
         _ start: (@escaping (Result<T, any Error>) -> Void) -> Void
     ) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
@@ -146,7 +144,7 @@ enum WindowCapture {
             let finish: (Result<T, any Error>) -> Void = { result in
                 if once.claim() { continuation.resume(with: result) }
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + limit) { finish(.failure(CaptureError.timedOut)) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { finish(.failure(CaptureError.timedOut)) }
             start(finish)
         }
     }
