@@ -42,7 +42,7 @@ final class QuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource {
         keeper = Task { @MainActor [weak self, weak owner] in
             for _ in 0..<12 {
                 try? await Task.sleep(for: .milliseconds(80))
-                guard !Task.isCancelled, let self, isShown, let owner, owner.isVisible else { return }
+                guard !Task.isCancelled, let self, self.isShown, let owner, owner.isVisible else { return }
                 if !owner.isKeyWindow { owner.makeKey() }
             }
         }

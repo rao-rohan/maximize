@@ -163,6 +163,28 @@ final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         menu.addItem(ActionItem(String(localized: "Move to Trash")) { [weak self] in self?.onTrash(urls) })
         return menu
     }
+
+    @MainActor
+    final class Grid: NSCollectionView {
+        weak var owner: ShelfView?
+        override func menu(for event: NSEvent) -> NSMenu? { owner?.menu(at: indexPathForItem(at: convert(event.locationInWindow, from: nil))) }
+        override func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) { (window as? MorphPanel)?.dragMoved(to: screenPoint) }
+        override func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            super.draggingSession(session, endedAt: screenPoint, operation: operation)
+            Log.note("shelf drag ended, operation \(operation.rawValue), stepped aside \(window?.ignoresMouseEvents ?? true)")
+        }
+        override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) { owner?.menuOpen = true }
+        override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) { owner?.menuOpen = false }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2, let owner, !owner.selectedURLs.isEmpty { owner.onOpen(owner.selectedURLs); return }
+            // Shift selects from the last picked one to this one.
+            if event.modifierFlags.contains(.shift), let to = indexPathForItem(at: convert(event.locationInWindow, from: nil)), let owner, let from = selectionIndexPaths.sorted().last {
+                let all = owner.sections.enumerated().flatMap { s, x in x.items.indices.map { IndexPath(item: $0, section: s) } }
+                if let a = all.firstIndex(of: from), let b = all.firstIndex(of: to) { selectionIndexPaths.formUnion(all[min(a, b)...max(a, b)]); return }
+            }
+            super.mouseDown(with: event)
+        }
+    }
 }
 
 @MainActor

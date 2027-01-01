@@ -768,7 +768,7 @@ final class Coordinator {
             // In the middle of an animation this waits for its end. Let through, the click would
             // minimize one window and leave the others.
             whenFree { [weak self] in
-                guard let self, !box.isCollapsed, boxes.contains(where: { $0 === box }) else { return }
+                guard let self, !box.isCollapsed, self.boxes.contains(where: { $0 === box }) else { return }
                 perform { [self] in await collapse(box) }
             }
             return true
