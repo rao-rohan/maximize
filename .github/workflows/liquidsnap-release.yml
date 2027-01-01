@@ -32,7 +32,8 @@ jobs:
           bin=build/LiquidSnap.app/Contents/MacOS/LiquidSnap
           lipo "$bin" -verify_arch arm64 x86_64
           # The automated runs move windows and delete files. They must not be in what people get.
-          if strings - "$bin" | grep -e "--drive"; then echo "::error::The test drivers are in the app"; exit 1; fi
+          # The app itself knows the word "--drive", so this looks for the names of the runs.
+          if strings - "$bin" | grep -e "--drive-"; then echo "::error::The test drivers are in the app"; exit 1; fi
           mkdir -p dist
           ditto -c -k --keepParent build/LiquidSnap.app "dist/LiquidSnap-${{ steps.version.outputs.version }}.zip"
           cd dist; shasum -a 256 *.zip | tee SHA256.txt
