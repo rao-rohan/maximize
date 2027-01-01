@@ -26,6 +26,7 @@ extension DemoDriver {
         await signing(paper, finder, made)
         await hiding(paper, finder, made)
         await trimming(film, finder, made)
+        await animating(film, finder, made)
         await sharing(paper, finder)
         for file in [paper, film] { try? FileManager.default.removeItem(at: file) }
         await quickLook()
@@ -162,6 +163,21 @@ extension DemoDriver {
         let seconds = (try? await MediaEdits.seconds(short)) ?? 0
         check(abs(seconds - 3) < 0.3, String(format: "both ends dragged in by a quarter leave half of 6 s: %.2f s", seconds))
         try? FileManager.default.removeItem(at: short)
+        await pause(6000)
+    }
+
+    private func animating(_ film: URL, _ finder: pid_t, _ made: (String) -> URL?) async {
+        guard await open("Animated GIF…", on: film, finder) else { return }
+        guard let all = await canvas(CGSize(width: 360, height: 262)) else { check(false, "the GIF tool opens the timeline: \(await buttons().map(\.label))"); return }
+        let track = CGRect(x: all.minX, y: all.maxY - 48, width: all.width, height: 48)
+        // It starts with five of the six seconds.
+        await stroke([CGPoint(x: 5.0 / 6 - 0.01, y: 0.5), CGPoint(x: 1.0 / 3, y: 0.5)], in: track)
+        await finish()
+        guard let gif = await result("Film", made) else { check(false, "the GIF tool makes a new file"); return }
+        var count = 0
+        for _ in 0..<40 where count < 2 { await pause(250); count = CGImageSourceCreateWithURL(gif as CFURL, nil).map(CGImageSourceGetCount) ?? 0 }
+        check(gif.pathExtension == "gif" && (20...28).contains(count), "two seconds become an animated GIF: \(count) pictures, \(gif.lastPathComponent)")
+        try? FileManager.default.removeItem(at: gif)
         await pause(6000)
     }
 

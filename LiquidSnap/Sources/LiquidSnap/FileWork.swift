@@ -83,8 +83,8 @@ enum FinderItem {
             if role == kAXRowRole { // List view: the name's cell has the address.
                 for cell in children(e) { for inner in [cell] + children(cell) { if let hit = link(inner) { return (hit.url, (try? AXWindow.frame(of: e)) ?? hit.frame) } } }
             }
-            guard let up = try? AXWindow.copy(e, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
-            e = up as! AXUIElement
+            guard let up = AXWindow.related(e, kAXParentAttribute) else { break }
+            e = up
         }
         // The sidebar shows only names.
         guard let name = (try? AXWindow.copy(start, kAXValueAttribute)) as? String ?? (try? AXWindow.copy(start, kAXTitleAttribute)) as? String,
@@ -103,8 +103,8 @@ enum FinderItem {
                 let urls = chosen.prefix(200).compactMap { address($0) }
                 if urls.contains(hit.url) { return (urls, hit.frame) }
             }
-            guard let up = try? AXWindow.copy(e, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
-            e = up as! AXUIElement
+            guard let up = AXWindow.related(e, kAXParentAttribute) else { break }
+            e = up
         }
         return ([hit.url], hit.frame)
     }

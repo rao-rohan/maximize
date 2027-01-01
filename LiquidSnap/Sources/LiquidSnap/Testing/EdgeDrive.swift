@@ -72,6 +72,26 @@ extension DemoDriver {
         check(fm.fileExists(atPath: words.path), "a text file there doesn't")
         try? fm.removeItem(at: downloads.appendingPathComponent("Plain.png"))
         await pause(6500)
+        await takePeek()
+    }
+
+    private func takePeek() async {
+        let fm = FileManager.default, desktop = home.appendingPathComponent("Desktop/Ticket.png"), made = fm.temporaryDirectory.appendingPathComponent("Ticket.png")
+        for u in [desktop, made, shelf.appendingPathComponent("Ticket.png")] { try? fm.removeItem(at: u) }
+        guard picture(made, 0.95), (try? fm.moveItem(at: made, to: Self.extraFolder.appendingPathComponent("Ticket.png"))) != nil else { check(false, "test setup: a third picture"); return }
+        defer { for u in [desktop, shelf.appendingPathComponent("Ticket.png")] { try? fm.removeItem(at: u) } }
+        var peek: CGRect?
+        for _ in 0..<50 where peek == nil { await pause(150); peek = await item("Ticket.png") }
+        await pause(500) // It springs out.
+        peek = await item("Ticket.png") ?? peek
+        guard let peek else { check(false, "the third picture peeks out"); return }
+        await move(to: CGPoint(x: peek.midX, y: peek.midY), seconds: 0.4)
+        await pause(200)
+        await press()
+        await drag(by: CGPoint(x: 1500 - peek.midX, y: 880 - peek.midY), seconds: 1.0)
+        await pause(900); await release()
+        check(await appears(desktop, within: 4000), "a picture can be dragged out while it peeks")
+        await pause(1500)
     }
 
     private func openEdge() async {

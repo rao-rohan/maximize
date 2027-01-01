@@ -24,6 +24,7 @@ enum EditCheck {
         await attempt("video") { try await video(dir) }
         await attempt("sound") { try await sound(dir) }
         await attempt("archives") { try await archives(dir) }
+        await attempt("bring in") { try await bringIn() }
         print(failures == 0 ? "EDITS PASSED" : "EDITS FAILED: \(failures)")
         return failures
     }
@@ -247,6 +248,25 @@ enum EditCheck {
         check(size(light) <= 200_000, "sound in 200 KB: \(size(light))")
         check(try await about(light, 20), "and still whole")
         check(try await MediaEdits.strip(wav).peaks.count >= 100, "sound's shape")
+    }
+
+    /// A real screenshot and an ordinary picture on the desktop: only the screenshot is brought in.
+    private static func bringIn() async throws {
+        let fm = FileManager.default, desktop = fm.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        let taken = desktop.appendingPathComponent("Taken before.png"), plain = desktop.appendingPathComponent("Plain picture.png")
+        let landed = EdgeShelf.folder.appendingPathComponent(taken.lastPathComponent)
+        defer { for u in [taken, plain, landed] { try? fm.removeItem(at: u) } }
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        tool.arguments = ["-x", taken.path]
+        try tool.run()
+        for _ in 0..<100 where tool.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+        if tool.isRunning { tool.terminate() }
+        try PhotoEdits.data(PhotoEdits.draw(CGSize(width: 90, height: 60), opaque: true) { c in c.fill(CGRect(x: 0, y: 0, width: 90, height: 60)) }, .png, quality: 1).write(to: plain)
+        guard EdgeShelf.isScreenshot(taken) else { check(false, "test setup: macOS marks the screenshot, file there \(fm.fileExists(atPath: taken.path))"); return }
+        let n = EdgeShelf().bringIn()
+        check(n >= 1 && fm.fileExists(atPath: landed.path) && !fm.fileExists(atPath: taken.path), "Bring In moves a screenshot from the desktop to the edge: \(n)")
+        check(fm.fileExists(atPath: plain.path), "and leaves other pictures")
     }
 
     private static func archives(_ dir: URL) async throws {

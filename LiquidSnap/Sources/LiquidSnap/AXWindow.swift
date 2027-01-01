@@ -56,14 +56,13 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
 
     /// The yellow button, in global points.
     func minimizeButtonFrame() -> CGRect? {
-        guard let button = try? Self.copy(element, kAXMinimizeButtonAttribute),
-              CFGetTypeID(button) == AXUIElementGetTypeID() else { return nil }
-        return try? Self.frame(of: button as! AXUIElement)
+        guard let button = Self.related(element, kAXMinimizeButtonAttribute) else { return nil }
+        return try? Self.frame(of: button)
     }
 
     func close() {
-        guard let button = try? Self.copy(element, kAXCloseButtonAttribute), CFGetTypeID(button) == AXUIElementGetTypeID() else { return }
-        AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+        guard let button = Self.related(element, kAXCloseButtonAttribute) else { return }
+        AXUIElementPerformAction(button, kAXPressAction as CFString)
     }
 
     /// Items of the app's Window menu by title. macOS lists windows there from every desktop, and
@@ -72,8 +71,8 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
         func children(_ e: AXUIElement) -> [AXUIElement] { (try? copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? [] }
-        guard let bar = try? copy(app, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return [:] }
-        for title in children(bar as! AXUIElement).reversed() { // It is near the end.
+        guard let bar = related(app, kAXMenuBarAttribute) else { return [:] }
+        for title in children(bar).reversed() { // It is near the end.
             guard let menu = children(title).first else { continue }
             let items = children(menu)
             guard items.contains(where: { (try? copy($0, kAXIdentifierAttribute)) as? String == "performMiniaturize:" }) else { continue }
@@ -135,6 +134,13 @@ final class AXWindow: WindowAccess, @unchecked Sendable {
         try check(AXUIElementCopyAttributeValue(element, name as CFString, &value))
         guard let value else { throw WindowAccessError.failed(AXError.noValue.rawValue) }
         return value
+    }
+
+    /// An attribute that is an element itself, such as the parent or a button.
+    static func related(_ element: AXUIElement, _ name: String) -> AXUIElement? {
+        // As in `frame(of:)`: the cast can't fail, so the type ID has to be checked.
+        guard let value = try? copy(element, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
     }
 
     private static func check(_ error: AXError) throws {

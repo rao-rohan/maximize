@@ -15,8 +15,8 @@ enum BarItems {
         for _ in 0..<4 {
             AXUIElementSetMessagingTimeout(e, AXWindow.messagingTimeout)
             if let id = (try? AXWindow.copy(e, kAXIdentifierAttribute)) as? String, let icon = BarIcon(identifier: id), let frame = try? AXWindow.frame(of: e) { return (icon, frame) }
-            guard let up = try? AXWindow.copy(e, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { return nil }
-            e = up as! AXUIElement
+            guard let up = AXWindow.related(e, kAXParentAttribute) else { return nil }
+            e = up
         }
         return nil
     }
@@ -26,8 +26,8 @@ enum BarItems {
         apps.flatMap { app -> [Found] in
             let e = AXUIElementCreateApplication(app.pid)
             AXUIElementSetMessagingTimeout(e, 0.1)
-            guard let bar = try? AXWindow.copy(e, "AXExtrasMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return [] }
-            return ((try? AXWindow.copy(bar as! AXUIElement, kAXChildrenAttribute)) as? [AXUIElement] ?? []).compactMap { child in
+            guard let bar = AXWindow.related(e, "AXExtrasMenuBar") else { return [] }
+            return ((try? AXWindow.copy(bar, kAXChildrenAttribute)) as? [AXUIElement] ?? []).compactMap { child in
                 guard let f = try? AXWindow.frame(of: child), f.width > 1 else { return nil }
                 return Found(item: BarItem(pid: app.pid, frame: f, isSystem: app.id?.hasPrefix("com.apple.") == true), name: app.name, element: child)
             }
