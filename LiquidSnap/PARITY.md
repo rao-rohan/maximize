@@ -4,7 +4,7 @@ Target: the public feature list and guides at morphglass.app (version 1.1.3, rea
 Behaviour only: no names, artwork, wording or code are taken from it.
 
 - **tested**: an automated run used it on a real macOS desktop and checked the result, on macOS 27
-  and 26 (Apple silicon) and macOS 15 (Intel) unless a row says otherwise.
+  and 26 (Apple silicon) and macOS 15 (Intel and Apple silicon) unless a row says otherwise.
   Not on macOS 26 on Intel: on GitHub's machines of that kind macOS's icon service hangs and even
   TextEdit opens no window, so only the edits that need no window are tested there.
 - **built**: the code is there and compiles, but no run has used it, for the reason given or because no test exists yet.
