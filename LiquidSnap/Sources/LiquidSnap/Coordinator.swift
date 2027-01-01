@@ -479,6 +479,8 @@ final class Coordinator {
             await apply(goal, to: box, visible: visibleArea(stage))
         }
         log("AX \(clock.now - started), refit \(refit)")
+        // Before the animation ends, or a click on the glass meanwhile lands on what is behind it.
+        if !box.isCollapsed { updateDividers(including: box) }
         if !stage.actors.isEmpty {
             if !reduceMotion {
                 for actor in stage.actors { if let f = box.actual[actor.key] { actor.spring.retarget(f) } }
@@ -659,14 +661,15 @@ final class Coordinator {
     private struct DividerPlace: Equatable { let box: ObjectIdentifier; let display: CGDirectDisplayID; let frames: [WindowKey: CGRect] }
     private var dividersFor: [DividerPlace] = []
 
-    private func updateDividers() {
+    private func updateDividers(including arranged: Box? = nil) {
         guard dividerDrag == nil else { return }
-        let places = isEnabled ? boxes.filter(\.isVisible).map { DividerPlace(box: ObjectIdentifier($0), display: $0.displayID, frames: $0.group.frames) } : []
+        let shown = boxes.filter { $0.isVisible && $0 !== arranged } + (arranged.map { [$0] } ?? [])
+        let places = isEnabled ? shown.map { DividerPlace(box: ObjectIdentifier($0), display: $0.displayID, frames: $0.group.frames) } : []
         guard places != dividersFor || dividers.isEmpty else { return }
         clearDividers()
         guard isEnabled else { return }
         dividersFor = places
-        for box in boxes where box.isVisible {
+        for box in shown {
             for (divider, rect) in box.group.dividers {
                 var vertical = false
                 if case .column = divider { vertical = true }
@@ -859,6 +862,11 @@ final class Coordinator {
     }
 
     private func relayout(_ box: Box, _ layout: SnapGroup.Layout) {
+        closePill()
+        whenFree { [weak self] in self?.relayoutNow(box, layout) }
+    }
+    private func relayoutNow(_ box: Box, _ layout: SnapGroup.Layout) {
+        guard boxes.contains(where: { $0 === box }) else { return }
         let keys = box.group.keys
         let big = ListedWindow.current().first { keys.contains($0.key) }?.key ?? keys[0]
         guard let next = box.group.arranged(layout, big: big, minimums: box.minimums), let stage = stages[box.displayID] else { return }
@@ -872,8 +880,9 @@ final class Coordinator {
         }
     }
 
-    private func part(_ box: Box) {
-        guard !busy else { return }
+    private func part(_ box: Box) { whenFree { [weak self] in self?.partNow(box) } }
+    private func partNow(_ box: Box) {
+        guard boxes.contains(where: { $0 === box }) else { return }
         log("parted")
         remember(UndoStep(frames: box.actual, box: box, previous: box.group))
         closePill()
