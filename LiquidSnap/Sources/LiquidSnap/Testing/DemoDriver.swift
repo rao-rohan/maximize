@@ -1159,10 +1159,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             let demo = home.appendingPathComponent("Documents/Demo")
             func drop(at p: CGPoint) async {
                 await move(to: CGPoint(x: first.frame.midX, y: first.frame.midY), seconds: 0.3)
-                await press()
-                await drag(by: CGPoint(x: p.x - first.frame.midX, y: p.y - first.frame.midY), seconds: 1.2)
-                await pause(900)
-                await release()
+                await carry(to: p)
                 await pause(1800)
             }
             func has(_ folder: URL) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(first.label).path) }
@@ -1262,6 +1259,17 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     }
 
     func move(to p: CGPoint, seconds: Double) async { await travel(to: p, seconds, .mouseMoved) }
+    /// Takes the file under the pointer somewhere else. Nobody lets go before they see it in hand,
+    /// and on a slow Mac macOS takes seconds to put it there.
+    func carry(to p: CGPoint, seconds: Double = 1.2) async {
+        let board = NSPasteboard(name: .drag), before = board.changeCount, start = cursor
+        await press()
+        await drag(by: CGPoint(x: p.x - start.x, y: p.y - start.y), seconds: seconds)
+        for _ in 0..<20 where board.changeCount == before { say("      the file isn't in hand yet"); await hover(250) }
+        await hover(900)
+        await release()
+    }
+
     func drag(by d: CGPoint, seconds: Double) async {
         await travel(to: CGPoint(x: cursor.x + d.x, y: cursor.y + d.y), seconds, .leftMouseDragged)
     }

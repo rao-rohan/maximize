@@ -88,9 +88,7 @@ extension DemoDriver {
         await move(to: CGPoint(x: peek.midX, y: peek.midY), seconds: 0.4)
         await pause(200)
         if await item("Ticket.png") == nil { say("      the peek was over before the pointer got there") }
-        await press()
-        await drag(by: CGPoint(x: 1500 - peek.midX, y: 880 - peek.midY), seconds: 1.0)
-        await pause(900); await release()
+        await carry(to: CGPoint(x: 1500, y: 880), seconds: 1.0)
         check(await appears(desktop, within: 4000), "a picture can be dragged out while it peeks")
         await pause(1500)
     }
@@ -163,9 +161,7 @@ extension DemoDriver {
         check(await becomes { preview() == nil }, "and again puts it away")
         guard let plan = await buttonNamed("Plan.txt") else { check(false, "the column is still there"); return }
         await move(to: CGPoint(x: plan.midX, y: plan.midY), seconds: 0.4)
-        await press()
-        await drag(by: CGPoint(x: 1500 - plan.midX, y: 880 - plan.midY), seconds: 1.2)
-        await pause(900); await release()
+        await carry(to: CGPoint(x: 1500, y: 880))
         check(await appears(taken, within: 4000) && !fm.fileExists(atPath: papers.appendingPathComponent("Plan.txt").path), "dragging a file out of the folder moves it to the desktop")
         await pause(1500)
     }

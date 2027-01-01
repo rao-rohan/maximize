@@ -227,7 +227,7 @@ jobs:
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
           LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 -catchScreenshots 1 > out/app-editors.log 2>&1 & app=$!
           sleep 4
-          screencapture -v -V 130 -x out/editors.mov & recorder=$!
+          screencapture -v -V 165 -x out/editors.mov & recorder=$!
           sleep 1
           status=0
           perl -e 'alarm 170; exec @ARGV' "$bin" --drive-editors > out/editors.log 2>&1 || status=$?
