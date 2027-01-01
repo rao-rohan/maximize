@@ -394,9 +394,10 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await type("save"); await pause(200); await key(36)
         await pause(1200)
         await type("Work"); await key(36)
-        await pause(1500)
-        UserDefaults.standard.synchronize()
-        check(FrameStore().frames.contains { $0.name == "Work" && $0.slots.count == 2 }, "right-clicking the glass saves a frame: \(FrameStore().frames.map(\.name))")
+        func saved() -> Bool { UserDefaults.standard.synchronize(); return FrameStore().frames.contains { $0.name == "Work" && $0.slots.count == 2 } }
+        for _ in 0..<40 { await pause(250); if saved() { break } } // A slow Mac is still typing.
+        await pause(1000)
+        check(saved(), "right-clicking the glass saves a frame: \(FrameStore().frames.map(\.name))")
 
         // Twice on the glass between them parts them.
         await move(to: CGPoint(x: between.x, y: between.y + 60), seconds: 0.4)
