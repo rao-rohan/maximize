@@ -23,21 +23,21 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Drag the glass between two, or around them all | tested |
 | Pull one away: freed, old size back | tested |
 | Double-click the glass to part them | tested |
-| No room: the window goes back, and a note says so | built |
-| Limit on the number of windows, by screen size or fixed | built |
+| No room: the window goes back, and a note says so | tested |
+| Limit on the number of windows, by screen size or fixed | tested with a fixed limit; by screen size has unit tests |
 | Melt into the Dock and pour back from its icon, together or alone | tested |
 | Layouts: Columns | tested |
 | Layouts: Grid, Main + stack, Bento | tested with three windows |
 | Save a frame, open it from the edge | tested |
-| Open a frame from the menu or settings; rename, update, delete; apps that were quit or are missing | tested: opening from the edge with an app that had quit, rename, update. Built: delete, apps that are missing |
-| Frame name on the glass: when pointing, always, never | tested: when pointing, always. Built: never |
+| Open a frame from the menu or settings; rename, update, delete; apps that were quit or are missing | tested: opening from the edge with an app that had quit, rename, update, delete. Built: apps that are missing |
+| Frame name on the glass: when pointing, always, never | tested |
 
 ## Find a window
 | Feature | Status |
 |---|---|
 | Rest on a Dock app: its windows come out, minimized ones too | tested |
 | Type to filter; click brings a window forward | tested |
-| Arrows, Return, Command-W, Escape | tested, except Escape |
+| Arrows, Return, Command-W, Escape | tested |
 | Windows on other desktops and in full screen | built (the test Macs have one desktop) |
 | Drop a file into any window, which then goes back into the Dock | tested |
 
@@ -84,7 +84,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Feature | Status |
 |---|---|
 | Double-tap Option; recorded keys | tested |
-| Double-tap Control or Command | built |
+| Double-tap Control or Command | tested with Command. Control works the same way, but macOS uses it for Dictation |
 | Pause and resume | tested |
 | Six looks, three before macOS 26 | built; pictures of the settings looked at |
 | Settings, nine languages, welcome guide | pictures looked at in English, German and Japanese. Translations not checked by native speakers |

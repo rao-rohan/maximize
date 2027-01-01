@@ -59,6 +59,7 @@ final class DockPicker {
         /// Where the pointer was when the window was called, and how long its frame has been the same.
         var start = CGPoint.zero
         var stillFor = 0
+        var raises = 0, raisedAt: TimeInterval = 0
     }
     private var holding = false
     private var visit: Visit? { didSet { if visit == nil { visitTimer?.cancel() } } }
@@ -155,15 +156,26 @@ final class DockPicker {
                 guard let self, var v = self.visit, !Task.isCancelled else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 // Read again each time: on its way out of the Dock a window can give another frame.
-                if let now = ListedWindow.current().first(where: { $0.key == v.window.windowID })?.frame {
-                    v.stillFor = now == v.frame ? v.stillFor + 1 : 0
-                    v.frame = now
+                let list = ListedWindow.current()
+                if let listed = list.first(where: { $0.key == v.window.windowID })?.frame {
+                    v.stillFor = listed == v.frame ? v.stillFor + 1 : 0
+                    v.frame = listed
                 } else { v.stillFor = 0 }
                 let p = Pointer.location
+                // macOS brings forward whatever window a held file waits over, and that can cover the
+                // one just opened: the file would then land in the wrong one.
+                let onTop = list.first { $0.frame.contains(p) }?.key == v.window.windowID
+                if self.holding, v.stillFor >= 2, list.first?.key != v.window.windowID, now - v.raisedAt > 0.35,
+                   v.raises < 2 || (v.raises < 10 && v.frame.contains(p) && !onTop) {
+                    v.raises += 1; v.raisedAt = now
+                    let window = v.window
+                    Log.note("another window covers the opened one; bringing it back")
+                    Task { await AXQueues.run(pid: window.pid) { window.raise() } }
+                }
                 if v.frame.contains(p) {
                     v.leftAt = nil
                     // A window on its way out of the Dock passes over the pointer. That isn't arriving.
-                    if v.stillFor >= 2, hypot(p.x - v.start.x, p.y - v.start.y) > 24 { v.entered = true }
+                    if v.stillFor >= 2, onTop, hypot(p.x - v.start.x, p.y - v.start.y) > 24 { v.entered = true }
                 }
                 else if v.leftAt == nil { v.leftAt = now }
                 self.visit = v
