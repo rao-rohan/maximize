@@ -238,7 +238,6 @@
 "None" = "无";
 "Battery, clock, sound, Wi-Fi and Now Playing each have a line." = "电池、时钟、声音、Wi-Fi 和“正在播放”各有一行信息。";
 "Menu bar apps under one arrow" = "将菜单栏 App 收到一个箭头下";
-"macOS 26 gives apps no way to move other icons, so yours stay in the bar." = "macOS 26 不允许 App 移动其他图标，因此你的图标会留在菜单栏中。";
 "Also from the edge of the screen" = "也从屏幕边缘弹出";
 "Off" = "关闭";
 "Left" = "左侧";
@@ -315,3 +314,11 @@
 "Try it" = "试一试";
 "Rest on an app in the Dock to see its windows." = "停留在程序坞中的 App 上即可查看其窗口。";
 "Point at a file and double-tap Option to edit it right there." = "指向文件并连按两下 Option，即可就地编辑。";
+"Your icons are still in the menu bar" = "你的图标仍在菜单栏中";
+"macOS didn’t let LiquidSnap move your menu bar icons" = "macOS 不允许 LiquidSnap 移动菜单栏图标";
+"macOS can’t hide the icon of %@, so it stays in the menu bar" = "macOS 无法隐藏 %@ 的图标，因此它会留在菜单栏中";
+"Allow" = "允许";
+"macOS keeps the menu bar switches in this folder. Just click Allow." = "macOS 将菜单栏开关保存在此文件夹中。点按“允许”即可。";
+"Menu bar switches" = "菜单栏开关";
+"To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "用于将菜单栏 App 收到一个箭头下。LiquidSnap 退出时会重新打开。";
+"Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "可选，用于将菜单栏 App 收到一个箭头下。LiquidSnap 退出时会重新打开。";

@@ -238,7 +238,6 @@
 "None" = "Nenhum";
 "Battery, clock, sound, Wi-Fi and Now Playing each have a line." = "Bateria, relógio, som, Wi-Fi e Reproduzindo têm uma linha cada.";
 "Menu bar apps under one arrow" = "Apps da barra de menus sob uma seta";
-"macOS 26 gives apps no way to move other icons, so yours stay in the bar." = "O macOS 26 não deixa apps moverem outros ícones, então os seus ficam na barra.";
 "Also from the edge of the screen" = "Também pela borda da tela";
 "Off" = "Desativado";
 "Left" = "Esquerda";
@@ -315,3 +314,11 @@
 "Try it" = "Experimente";
 "Rest on an app in the Dock to see its windows." = "Pare em um app no Dock para ver as janelas.";
 "Point at a file and double-tap Option to edit it right there." = "Aponte para um arquivo e toque duas vezes em Option para editá-lo ali mesmo.";
+"Your icons are still in the menu bar" = "Seus ícones ainda estão na barra de menus";
+"macOS didn’t let LiquidSnap move your menu bar icons" = "O macOS não deixou o LiquidSnap mover os ícones da barra de menus";
+"macOS can’t hide the icon of %@, so it stays in the menu bar" = "O macOS não consegue ocultar o ícone de %@, então ele fica na barra de menus";
+"Allow" = "Permitir";
+"macOS keeps the menu bar switches in this folder. Just click Allow." = "O macOS guarda os interruptores da barra de menus nesta pasta. Basta clicar em Permitir.";
+"Menu bar switches" = "Interruptores da barra de menus";
+"To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "Para pôr os apps da barra de menus sob uma seta. Voltam a ligar quando o LiquidSnap é encerrado.";
+"Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "Opcional, para pôr os apps da barra de menus sob uma seta. Voltam a ligar quando o LiquidSnap é encerrado.";

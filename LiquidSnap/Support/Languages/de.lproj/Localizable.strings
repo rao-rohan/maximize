@@ -238,7 +238,6 @@
 "None" = "Keine";
 "Battery, clock, sound, Wi-Fi and Now Playing each have a line." = "Batterie, Uhr, Ton, WLAN und „Jetzt läuft“ haben je eine Zeile.";
 "Menu bar apps under one arrow" = "Menüleisten-Apps unter einem Pfeil";
-"macOS 26 gives apps no way to move other icons, so yours stay in the bar." = "macOS 26 lässt Apps andere Symbole nicht bewegen, deshalb bleiben deine in der Leiste.";
 "Also from the edge of the screen" = "Auch vom Bildschirmrand";
 "Off" = "Aus";
 "Left" = "Links";
@@ -315,3 +314,11 @@
 "Try it" = "Probier es aus";
 "Rest on an app in the Dock to see its windows." = "Verweile auf einer App im Dock, um ihre Fenster zu sehen.";
 "Point at a file and double-tap Option to edit it right there." = "Zeige auf eine Datei und tippe zweimal Option, um sie dort zu bearbeiten.";
+"Your icons are still in the menu bar" = "Deine Symbole sind noch in der Menüleiste";
+"macOS didn’t let LiquidSnap move your menu bar icons" = "macOS hat LiquidSnap die Menüleistensymbole nicht bewegen lassen";
+"macOS can’t hide the icon of %@, so it stays in the menu bar" = "macOS kann das Symbol von %@ nicht ausblenden, es bleibt in der Menüleiste";
+"Allow" = "Erlauben";
+"macOS keeps the menu bar switches in this folder. Just click Allow." = "macOS bewahrt die Schalter für die Menüleiste in diesem Ordner auf. Klicke einfach auf „Erlauben“.";
+"Menu bar switches" = "Schalter der Menüleiste";
+"To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "Um Menüleisten-Apps unter einen Pfeil zu legen. Werden beim Beenden von LiquidSnap wieder eingeschaltet.";
+"Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "Optional, um Menüleisten-Apps unter einen Pfeil zu legen. Werden beim Beenden von LiquidSnap wieder eingeschaltet.";

@@ -19,4 +19,13 @@ final class BarIconTests: XCTestCase {
         XCTAssertEqual(BarOrder.hidden(items, dividerX: 710).count, 2)
         XCTAssertEqual(BarOrder.divider([], barEnd: 800), 0)
     }
+    func testAFullBarGivesUpTheFurthestApp() {
+        func item(_ pid: Int32, _ x: CGFloat, _ system: Bool = false) -> BarItem { BarItem(pid: pid, frame: CGRect(x: x, y: 0, width: 30, height: 24), isSystem: system) }
+        let items = [item(1, 600), item(2, 630), item(3, 660), item(9, 690, true)]
+        XCTAssertEqual(BarOrder.overflow(items, keep: 3, from: 680, to: 800), [])
+        XCTAssertEqual(BarOrder.overflow(items, keep: 3, from: 690, to: 800), [1])
+        XCTAssertEqual(BarOrder.overflow(items, keep: 1, from: 690, to: 800), [2], "not the one just brought up")
+        XCTAssertEqual(BarOrder.overflow(items, keep: 3, from: 790, to: 800), [1, 2], "macOS's own stay")
+        XCTAssertEqual(BarOrder.overflow([item(1, 570), item(1, 600), item(3, 660)], keep: 3, from: 750, to: 800), [1], "both icons of one app go together")
+    }
 }

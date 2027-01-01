@@ -4,7 +4,13 @@ import SnapCore
 /// Reads and presses menu bar icons through Accessibility. Every call can block on an app, so
 /// make them on an AX queue.
 enum BarItems {
-    struct Found: @unchecked Sendable { let item: BarItem; let name: String; let element: AXUIElement }
+    struct Found: @unchecked Sendable {
+        let item: BarItem
+        let name: String
+        let element: AXUIElement
+        /// What macOS's own list of menu bar apps calls it.
+        var owner: String? { NSRunningApplication(processIdentifier: item.pid).flatMap { BarSwitches.owner(id: $0.bundleIdentifier, file: $0.executableURL) } }
+    }
 
     /// The system icon at a point, and its frame.
     static func icon(at p: CGPoint) -> (icon: BarIcon, frame: CGRect)? {
@@ -33,6 +39,13 @@ enum BarItems {
             }
         }
     }
+    /// Where the last menu of an app's own menu bar ends.
+    static func menusEnd(_ pid: pid_t) -> CGFloat? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, AXWindow.messagingTimeout)
+        guard let bar = AXWindow.related(app, kAXMenuBarAttribute) else { return nil }
+        return ((try? AXWindow.copy(bar, kAXChildrenAttribute)) as? [AXUIElement])?.compactMap { try? AXWindow.frame(of: $0).maxX }.max()
+    }
     @MainActor static var apps: [(pid: pid_t, name: String, id: String?)] {
         let me = ProcessInfo.processInfo.processIdentifier
         return NSWorkspace.shared.runningApplications.filter { $0.processIdentifier != me && !$0.isTerminated }.map { ($0.processIdentifier, $0.localizedName ?? "", $0.bundleIdentifier) }
@@ -41,17 +54,20 @@ enum BarItems {
 
 /// A line about any system icon the pointer rests on, and the menu bar's apps under one arrow.
 @MainActor
-final class MenuBar: NSObject, NSMenuDelegate {
+final class MenuBar: NSObject {
     var preferences = Preferences() {
         didSet {
             dwell.delay = preferences.barDelay
             info.secondZone = preferences.secondZone
-            if preferences.barApps != oldValue.barApps { arrange() }
-            if preferences.barIconsOwn != oldValue.barIconsOwn, !preferences.barIconsOwn { Task { await photograph() } }
+            apps.preferences = preferences
         }
     }
     var onSetEdge: (String) -> Void = { _ in }
     private enum Spot: Equatable { case icon(BarIcon), arrow, side }
+
+    let apps = BarApps()
+    /// Off while paused.
+    var isRunning = false { didSet { if !isRunning { isPinned = false; close() }; apps.isRunning = isRunning } }
 
     private let info = SystemInfo()
     private var dwell = Dwell<Spot>(delay: 0.4)
@@ -61,11 +77,16 @@ final class MenuBar: NSObject, NSMenuDelegate {
     private var panel: MorphPanel?
     private var region = CGRect.null, base = CGRect.zero, area = CGRect.zero
     private var generation = 0
-    private var isPinned = false, query = ""
+    private var isPinned = false, isPresenting = false, query = ""
 
     private var space: ScreenSpace { ScreenSpace(primaryHeight: NSScreen.screens.first?.frame.height ?? 0) }
 
-    override init() { super.init(); info.onChange = { [weak self] in self?.refresh() } }
+    override init() {
+        super.init()
+        info.onChange = { [weak self] in self?.refresh() }
+        apps.onArrow = { [weak self] in self?.arrowPressed() }
+        apps.onFirstTime = { [weak self] in self?.present() }
+    }
 
     // MARK: Pointer
 
@@ -73,7 +94,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         panel?.pointer(at: p, space)
         guard let screen = NSScreen.screens.first(where: { space.flip($0.frame).insetBy(dx: -1, dy: -1).contains(p) }) else { return }
         let full = space.flip(screen.frame), bar = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
-        if let arrow = arrowFrame, arrow.insetBy(dx: -1, dy: -1).contains(p) { spot = (.arrow, arrow); rest(); return }
+        if let arrow = apps.arrowFrame, arrow.insetBy(dx: -1, dy: -1).contains(p) { spot = (.arrow, arrow); rest(); return }
         if claims(p) { spot = (.side, CGRect(x: p.x < full.midX ? full.minX : full.maxX, y: p.y, width: 0, height: 1)); rest(); return }
         guard preferences.barOnRest, p.y - full.minY <= bar else {
             if spot != nil || panel != nil || dwell.deadline != nil { spot = nil; rest() }
@@ -96,11 +117,12 @@ final class MenuBar: NSObject, NSMenuDelegate {
         // A click opens the icon's own menu; the line would be in its way.
         if panel != nil, base.contains(p), case .icon? = spot?.what { close() }
         dwell.reset(); timer?.cancel()
+        held = NSEvent.modifierFlags.contains(.command) && preferences.barApps && isRunning ? Task { await apps.draggable(at: p) } : nil
     }
 
     /// The shortcut. Returns false if there is no icon here.
     func openNow(at p: CGPoint) async -> Bool {
-        if let arrow = arrowFrame, arrow.contains(p) { spot = (.arrow, arrow); await open(.arrow, arrow); return true }
+        if let arrow = apps.arrowFrame, arrow.contains(p) { spot = (.arrow, arrow); await open(.arrow, arrow); return true }
         guard let screen = NSScreen.screens.first(where: { space.flip($0.frame).contains(p) }), p.y - space.flip(screen.frame).minY <= max(24, screen.frame.maxY - screen.visibleFrame.maxY),
               let hit = await AXQueues.run(pid: -2, { BarItems.icon(at: p) }) else { return false }
         spot = (.icon(hit.icon), hit.frame)
@@ -122,7 +144,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
     }
 
     private func rest() {
-        guard !isPinned else { return }
+        guard !isPinned, !isPresenting else { return }
         let now = ProcessInfo.processInfo.systemUptime
         switch dwell.update(on: spot?.what, inside: panel != nil && region.contains(Pointer.location), at: now) {
         case .open(let what): if let f = spot?.frame { Task { await open(what, f) } }
@@ -147,14 +169,23 @@ final class MenuBar: NSObject, NSMenuDelegate {
         let lines: [InfoLine]
         switch what {
         case .icon(let icon): lines = await info.lines(for: icon)
-        case .arrow, .side: lines = await info.summary()
+        case .arrow, .side: lines = await info.summary() + folderLine
         }
-        let apps = what == .arrow || what == .side ? await hiddenApps() : []
+        let apps = what == .arrow || what == .side ? await self.apps.hidden() : []
         guard mine == generation, spot?.what == what || isPinned, !(lines.isEmpty && apps.isEmpty && what != .arrow) else { return }
         show(what, frame, lines, apps)
     }
 
-    private func show(_ what: Spot, _ frame: CGRect, _ lines: [InfoLine], _ apps: [BarItems.Found]) {
+    private var folderLine: [InfoLine] {
+        guard preferences.barApps, apps.needsFolder else { return [] }
+        return [InfoLine(text: String(localized: "Your icons are still in the menu bar"), button: String(localized: "Allow…")) { [weak self] in
+            self?.isPinned = false
+            self?.close()
+            self?.apps.allowFolder()
+        }]
+    }
+
+    private func show(_ what: Spot, _ frame: CGRect, _ lines: [InfoLine], _ apps: [BarApps.App]) {
         let keep = query
         close(); query = keep
         guard let screen = NSScreen.screens.first(where: { space.flip($0.frame).insetBy(dx: -1, dy: -1).contains(CGPoint(x: frame.midX, y: frame.midY)) }) else { return }
@@ -165,7 +196,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         panel.onKey = { [weak self] in self?.key($0) ?? false }
         self.panel = panel
         let content = DripView(lines: lines, apps: shown.map { app in
-            DripView.App(name: app.name, icon: icon(for: app), press: { [weak self] in self?.press(app) }, menu: { [weak self] in self?.menu(for: app) },
+            DripView.App(name: app.name, icon: app.icon, press: { [weak self] in self?.press(app) }, menu: { [weak self] in self?.menu(for: app) },
                          dropped: { [weak self] p in self?.dropped(app, at: p) })
         }, title: query, empty: what != .arrow ? nil : query.isEmpty ? String(localized: "No apps are put away") : String(localized: "Nothing matches"),
         names: preferences.barNames, handle: what == .arrow, look: preferences.look)
@@ -198,7 +229,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         switch event.keyCode {
         case 53: if query.isEmpty { isPinned = false; close() } else { query = ""; refresh() }
         case 51: query = String(query.dropLast()); refresh()
-        case 36, 76: Task { if let first = await hiddenApps().first(where: { TextMatch.matches(query, $0.name) }) { press(first) } }
+        case 36, 76: Task { if let first = await apps.hidden().first(where: { TextMatch.matches(query, $0.name) }) { press(first) } }
         default:
             guard let text = event.characters, !text.isEmpty, text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && $0.value < 0xF700 }) else { return false }
             query += text; refresh()
@@ -220,160 +251,48 @@ final class MenuBar: NSObject, NSMenuDelegate {
 
     // MARK: Apps under the arrow
 
-    /// macOS 26 keeps every icon in one window of its own, where a wide neighbour moves nothing.
-    static var canPutAway: Bool { if #available(macOS 26, *) { false } else { true } }
-
-    /// Off while paused, so the icons come back.
-    var isRunning = false { didSet { if isRunning != oldValue { if !isRunning { isPinned = false; close() }; arrange() } } }
-    private var arrow: NSStatusItem?, divider: NSStatusItem?
-    private var pictures: [pid_t: NSImage] = [:]
-    private var isArranging = false
-    private static let hiding: CGFloat = 10_000
-
-    private var arrowFrame: CGRect? {
-        guard let w = arrow?.button?.window else { return nil }
-        return space.flip(w.frame)
-    }
-
-    /// Puts the arrow and the divider in place, or takes them away so every icon is back.
-    func arrange() {
-        guard Self.canPutAway else { return }
-        guard preferences.barApps, isRunning else {
-            for item in [divider, arrow] { if let item { NSStatusBar.system.removeStatusItem(item) } }
-            divider = nil; arrow = nil
-            return
-        }
-        guard arrow == nil, !isArranging else { return }
-        isArranging = true
-        Task { @MainActor in
-            defer { isArranging = false }
-            let found = await everything(), end = NSScreen.screens.first?.frame.maxX ?? 0
-            guard preferences.barApps, isRunning else { return }
-            await photograph(found)
-            let place = BarOrder.divider(found.map(\.item).filter { $0.frame.minX > 0 }, barEnd: end)
-            // Where macOS remembers a status item's place, counted from the right end of the bar.
-            UserDefaults.standard.set(place + 1, forKey: "NSStatusItem Preferred Position LiquidSnapArrow")
-            UserDefaults.standard.set(place + 2, forKey: "NSStatusItem Preferred Position LiquidSnapDivider")
-            let arrow = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            arrow.autosaveName = "LiquidSnapArrow"
-            arrow.button?.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: String(localized: "Menu bar apps"))
-            arrow.button?.target = self; arrow.button?.action = #selector(arrowPressed)
-            self.arrow = arrow
-            let divider = NSStatusBar.system.statusItem(withLength: 1)
-            divider.autosaveName = "LiquidSnapDivider"
-            divider.button?.setAccessibilityElement(false)
-            self.divider = divider
-            try? await Task.sleep(for: .milliseconds(400))
-            hide(true)
-            Log.note("menu bar arranged, \(found.filter { !$0.item.isSystem }.count) apps")
-        }
-    }
-
-    /// Puts every app away again, also the ones moved up into the bar.
-    func putAllAway() {
-        for item in [divider, arrow] { if let item { NSStatusBar.system.removeStatusItem(item) } }
-        divider = nil; arrow = nil
-        arrange()
-    }
-
-    private func hide(_ on: Bool) { divider?.length = on ? Self.hiding : 1 }
-
-    @objc private func arrowPressed() {
+    private func arrowPressed() {
         isPinned.toggle()
-        guard isPinned, let f = arrowFrame else { close(); return }
+        guard isPinned, let f = apps.arrowFrame else { close(); return }
         spot = (.arrow, f)
         Task { await open(.arrow, f) }
     }
 
-    private func everything() async -> [BarItems.Found] {
-        let apps = BarItems.apps
-        return await AXQueues.run(pid: -2) { BarItems.all(apps) }
-    }
-
-    private func hiddenApps() async -> [BarItems.Found] {
-        guard let arrowFrame, divider != nil else { return [] }
-        return await everything().filter { !$0.item.isSystem && $0.item.frame.midX < arrowFrame.minX }.sorted { $0.item.frame.minX > $1.item.frame.minX }
-    }
-
-    private func icon(for app: BarItems.Found) -> NSImage? {
-        if !preferences.barIconsOwn, let picture = pictures[app.item.pid] { return picture }
-        return NSRunningApplication(processIdentifier: app.item.pid)?.icon
-    }
-
-    /// Pictures of the icons as they look in the bar. Kept in memory only.
-    func photograph(_ known: [BarItems.Found]? = nil) async {
-        guard Self.canPutAway, !preferences.barIconsOwn, CGPreflightScreenCaptureAccess() else { return }
-        let wasHiding = divider?.length == Self.hiding
-        if wasHiding { hide(false); try? await Task.sleep(for: .milliseconds(500)) }
-        defer { if wasHiding { hide(true) } }
-        var found = known ?? []
-        if known == nil { found = await everything() }
-        guard let content = try? await WindowCapture.shareableContent() else { return }
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        for app in found where !app.item.isSystem {
-            guard let id = list.first(where: { info in
-                guard info[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.statusWindow)), let b = info[kCGWindowBounds as String] as? [String: Any],
-                      let r = CGRect(dictionaryRepresentation: b as CFDictionary) else { return false }
-                return abs(r.midX - app.item.frame.midX) < 4
-            })?[kCGWindowNumber as String] as? UInt32,
-                let image = try? await WindowCapture.thumbnail(id, fitting: CGSize(width: 60, height: 40), scale: 2, in: content) else { continue }
-            pictures[app.item.pid] = NSImage(cgImage: image, size: CGSize(width: image.width / 2, height: image.height / 2))
-        }
-    }
-
-    /// Opens an app's own menu. macOS opens it under the icon, so the icons come back meanwhile.
-    private func press(_ app: BarItems.Found) {
-        isPinned = false
-        close()
+    /// Opens the drip for a few seconds by itself.
+    private func present() {
+        guard panel == nil, let f = apps.arrowFrame else { return }
+        isPresenting = true
+        spot = (.arrow, f)
         Task { @MainActor in
-            hide(false)
-            try? await Task.sleep(for: .milliseconds(350))
-            await AXQueues.run(pid: app.item.pid) { _ = AXUIElementPerformAction(app.element, kAXPressAction as CFString) }
-            // Put them away once the app's menu or window is closed again.
-            try? await Task.sleep(for: .milliseconds(700))
-            for _ in 0..<1200 {
-                let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-                let open = list.contains { ($0[kCGWindowOwnerPID as String] as? Int32) == app.item.pid && ($0[kCGWindowLayer as String] as? Int ?? 0) > Int(CGWindowLevelForKey(.statusWindow)) }
-                if !open { break }
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-            if divider != nil { hide(true) }
+            await open(.arrow, f)
+            try? await Task.sleep(for: .seconds(4))
+            isPresenting = false
+            pointerMoved(Pointer.location)
+            rest()
         }
     }
 
-    private func menu(for app: BarItems.Found) -> NSMenu {
+    private func press(_ app: BarApps.App) { isPinned = false; close(); apps.press(app) }
+    private func bringUp(_ app: BarApps.App) { isPinned = false; close(); apps.bringUp(app) }
+
+    private func menu(for app: BarApps.App) -> NSMenu {
         let menu = NSMenu()
         menu.addItem(ActionItem(String(localized: "Open Its Menu")) { [weak self] in self?.press(app) })
         menu.addItem(ActionItem(String(localized: "Show in the Menu Bar")) { [weak self] in self?.bringUp(app) })
         return menu
     }
 
-    private func dropped(_ app: BarItems.Found, at p: CGPoint) { if p.y < area.minY { bringUp(app) } }
+    private func dropped(_ app: BarApps.App, at p: CGPoint) { if p.y < area.minY { bringUp(app) } }
 
-    /// Moves an icon to the visible side of the arrow, the way a person would: with a Command-drag.
-    private func bringUp(_ app: BarItems.Found) {
-        isPinned = false
-        close()
-        Task { @MainActor in
-            hide(false)
-            try? await Task.sleep(for: .milliseconds(500))
-            let back = Pointer.location
-            if let from = await everything().first(where: { $0.item.pid == app.item.pid })?.item.frame, let to = arrowFrame {
-                func post(_ type: CGEventType, _ p: CGPoint) async {
-                    let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
-                    e?.flags = type == .mouseMoved ? [] : .maskCommand
-                    e?.post(tap: .cghidEventTap)
-                    try? await Task.sleep(for: .milliseconds(12))
-                }
-                let a = CGPoint(x: from.midX, y: from.midY), b = CGPoint(x: to.maxX + 4, y: from.midY)
-                await post(.leftMouseDown, a)
-                for i in 1...20 { await post(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * CGFloat(i) / 20, y: a.y)) }
-                await post(.leftMouseUp, b)
-                await post(.mouseMoved, back)
-            }
-            try? await Task.sleep(for: .milliseconds(400))
-            if divider != nil { hide(true) }
-        }
+    /// An icon held with Command, which goes under the arrow if it is let go below the bar.
+    private var held: Task<String?, Never>?
+
+    func released() {
+        guard let held else { return }
+        self.held = nil
+        let p = Pointer.location
+        guard let screen = NSScreen.screens.first(where: { space.flip($0.frame).contains(p) }), p.y > space.flip(screen.visibleFrame).minY + 10 else { return }
+        Task { if let owner = await held.value { apps.takeDown(owner) } }
     }
 }
 

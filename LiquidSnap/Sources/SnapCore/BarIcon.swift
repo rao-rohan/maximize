@@ -50,4 +50,16 @@ public enum BarOrder {
 
     /// Icons the divider pushes out of the bar.
     public static func hidden(_ items: [BarItem], dividerX: CGFloat) -> [BarItem] { items.filter { !$0.isSystem && $0.frame.midX < dividerX } }
+
+    /// Which icons have to go so the rest fit between `start` and `barEnd`, the one furthest from
+    /// the end first. macOS's own stay, and so does `keep`.
+    public static func overflow(_ shown: [BarItem], keep: Int32, from start: CGFloat, to barEnd: CGFloat) -> [Int32] {
+        var width = shown.reduce(0) { $0 + $1.frame.width }, gone: [Int32] = []
+        for item in shown.sorted(by: { $0.frame.minX < $1.frame.minX }) where !item.isSystem && item.pid != keep && !gone.contains(item.pid) {
+            guard width > barEnd - start else { break }
+            width -= shown.filter { $0.pid == item.pid }.reduce(0) { $0 + $1.frame.width }
+            gone.append(item.pid)
+        }
+        return gone
+    }
 }

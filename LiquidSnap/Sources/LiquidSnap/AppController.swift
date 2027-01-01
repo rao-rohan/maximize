@@ -72,7 +72,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
+        // macOS remembers a hidden icon, also after the app was killed.
+        item.isVisible = true
         statusItem = item
+        menuBar.apps.ownItem = item
         let isNew = !UserDefaults.standard.bool(forKey: "welcomed")
         UserDefaults.standard.set(true, forKey: "welcomed")
         if isNew, !UserDefaults.standard.bool(forKey: "skipWelcome") { showWelcome() }
@@ -130,7 +133,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             self.folders.dragged(p, holding: self.fileDrag.files)
             if !self.fileDrag.files.isEmpty { self.dockPicker.dragged(p) }
         }
-        pointer.onRelease = { [weak self] in self?.folders.released(); self?.dockPicker.released(); self?.fileDrag.end() }
+        pointer.onRelease = { [weak self] in self?.menuBar.released(); self?.folders.released(); self?.dockPicker.released(); self?.fileDrag.end() }
         pointer.onKey = { [weak self] in self?.dockPicker.typed() }
         pointer.onDoubleTap = { [weak self] in self?.shortcut(at: $0) }
         hotKey.onPress = { [weak self] in self?.shortcut(at: Pointer.location) }
@@ -150,7 +153,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { shelf.stop() }
+    func applicationWillTerminate(_ notification: Notification) { shelf.stop(); menuBar.apps.stop() }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -249,9 +252,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         model.bringIn = { [weak self] in self?.shelf.bringIn() ?? 0 }
         model.putAllAway = { [weak self] in
             guard let self else { return }
-            if self.preferences.barApps { self.menuBar.putAllAway() } else { self.preferences.barApps = true }
+            if self.preferences.barApps { self.menuBar.apps.putAllAway() } else { self.preferences.barApps = true }
         }
-        model.retakeIcons = { [weak self] in Task { await self?.menuBar.photograph() } }
+        model.retakeIcons = { [weak self] in Task { await self?.menuBar.apps.photograph() } }
+        model.allowSwitches = { [weak self] in self?.menuBar.apps.allowFolder() }
+        model.needsSwitches = { [weak self] in self?.menuBar.apps.needsFolder ?? false }
         model.showGuide = { [weak self] in self?.showWelcome() }
         model.refresh()
         let window = settingsWindow ?? window(SettingsView(model: model), "LiquidSnap", [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView])

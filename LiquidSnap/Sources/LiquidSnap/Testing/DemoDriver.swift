@@ -23,18 +23,23 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                     p.shortcut = .doubleTap(.command); p.joinLimit = 2; p.frameName = .never; p.dockOnRest = false
                 } else {
                     p.shortcut = .keys(code: 40, modifiers: Shortcut.control | Shortcut.option | Shortcut.command, label: "⌃⌥⌘K")
-                    p.barApps = MenuBar.canPutAway; p.barEdge = "right"; p.dockOnRest = false
+                    p.barApps = true; p.barEdge = "right"; p.dockOnRest = false
                 }
                 UserDefaults.standard.set(p.encoded(), forKey: "preferences")
+                // LiquidSnap's own icon back in the bar, for its menu.
+                UserDefaults.standard.set(["LiquidSnap"], forKey: "barKept")
                 exit(0)
             }
             if CommandLine.arguments.contains("--drive-edits") { exit(await EditCheck.run() == 0 ? 0 : 1) }
             if CommandLine.arguments.contains("--extra") { // Another app's menu bar icon, for the test.
                 extra = NSStatusBar.system.statusItem(withLength: 30)
                 extra?.button?.title = "Tx"
+                let menu = NSMenu()
+                menu.addItem(withTitle: "The other app’s own menu", action: nil, keyEquivalent: "")
+                extra?.menu = menu
                 return
             }
-            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else if CommandLine.arguments.contains("--drive-limits") { await limits() } else if CommandLine.arguments.contains("--drive-editors") { await editors() } else if CommandLine.arguments.contains("--drive-edge") { await edge() } else { await run() }
+            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else if CommandLine.arguments.contains("--drive-limits") { await limits() } else if CommandLine.arguments.contains("--drive-editors") { await editors() } else if CommandLine.arguments.contains("--drive-bar") { await menuBar() } else if CommandLine.arguments.contains("--drive-edge") { await edge() } else { await run() }
             print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
             fflush(stdout)
             exit(failures == 0 ? 0 : 1)
@@ -716,7 +721,6 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await ask()
         check(await !cards().isEmpty, "resumed, they work again")
         await leave()
-        guard MenuBar.canPutAway else { return }
         let screen = NSScreen.screens[0].frame
         await move(to: CGPoint(x: screen.width - 200, y: 620), seconds: 0.3)
         await move(to: CGPoint(x: screen.width - 1, y: 620), seconds: 0.3)
@@ -758,7 +762,6 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await edits()
         await intoWindow()
         await shelf()
-        await menuBar()
     }
 
     func buttonNamed(_ prefix: String) async -> CGRect? { await buttons().first { $0.label.hasPrefix(prefix) }?.frame }
@@ -1063,41 +1066,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         await pause(800)
     }
 
-    /// Rests on the clock, then finds this test's own icon under the arrow where macOS allows that.
-    private func menuBar() async {
-        let screen = NSScreen.screens[0].frame
-        await move(to: CGPoint(x: screen.width - 60, y: 200), seconds: 0.3)
-        await move(to: CGPoint(x: screen.width - 60, y: 12), seconds: 0.4)
-        await pause(1800)
-        let said = await elements(kAXStaticTextRole).map(\.label)
-        check(said.contains { $0.contains("2026") || $0.contains("2027") } , "resting on the clock says something about it: \(said)")
-        await move(to: CGPoint(x: screen.width - 60, y: 400), seconds: 0.4)
-        await pause(900)
-        check(await elements(kAXStaticTextRole).isEmpty, "and it goes away again")
-        guard MenuBar.canPutAway else { return }
-        guard let other = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == "ExtraTest" })?.processIdentifier else { check(false, "test setup: another menu bar app"); return }
-        let x = await AXQueues.run(pid: other) { BarItems.all([(other, "", nil)]).first?.item.frame.minX }
-        check(x.map { $0 < 0 } ?? false, "another app's menu bar icon is put away: \(String(describing: x))")
-        guard let arrow = await barArrow() else { check(false, "the arrow is in the menu bar"); return }
-        await move(to: CGPoint(x: arrow.midX, y: arrow.midY), seconds: 0.4)
-        await pause(1800)
-        let apps = await buttons().map(\.label)
-        check(apps.contains("ExtraTest"), "resting on the arrow shows it: \(apps)")
-        await move(to: CGPoint(x: 700, y: 500), seconds: 0.4)
-        await pause(700)
-    }
     private var extra: NSStatusItem?
-    /// The arrow, as listed among the app's menu bar items.
-    private func barArrow() async -> CGRect? {
-        let me = ProcessInfo.processInfo.processIdentifier
-        let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-        guard let pid = list.first(where: { $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowOwnerPID as String] as? Int32 != me })?[kCGWindowOwnerPID as String] as? Int32 else { return nil }
-        let frames: [CGRect] = await AXQueues.run(pid: pid) { BarItems.all([(pid, "", nil)]).map(\.item.frame) }
-        // The app's own icon is there too; the arrow was added after it, further left or right.
-        say("LiquidSnap's menu bar items: \(frames)")
-        let small = frames.filter { $0.width < 60 && $0.minX > 0 }
-        return small.min { a, b in a.minX < b.minX }
-    }
 
     func doubleTap(_ key: CGKeyCode = 58, _ flag: CGEventFlags = .maskAlternate) async {
         for _ in 0..<2 {

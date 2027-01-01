@@ -238,7 +238,6 @@
 "None" = "없음";
 "Battery, clock, sound, Wi-Fi and Now Playing each have a line." = "배터리, 시계, 사운드, Wi-Fi, 지금 재생 중에 각각 한 줄이 나타납니다.";
 "Menu bar apps under one arrow" = "메뉴 막대 앱을 화살표 하나로";
-"macOS 26 gives apps no way to move other icons, so yours stay in the bar." = "macOS 26에서는 앱이 다른 아이콘을 옮길 수 없어 막대에 그대로 있습니다.";
 "Also from the edge of the screen" = "화면 가장자리에서도";
 "Off" = "끔";
 "Left" = "왼쪽";
@@ -315,3 +314,11 @@
 "Try it" = "사용해 보기";
 "Rest on an app in the Dock to see its windows." = "Dock의 앱 위에 머물면 윈도우가 보입니다.";
 "Point at a file and double-tap Option to edit it right there." = "파일을 가리키고 Option을 두 번 누르면 바로 편집할 수 있습니다.";
+"Your icons are still in the menu bar" = "아이콘이 아직 메뉴 막대에 있습니다";
+"macOS didn’t let LiquidSnap move your menu bar icons" = "macOS가 LiquidSnap의 메뉴 막대 아이콘 이동을 허용하지 않았습니다";
+"macOS can’t hide the icon of %@, so it stays in the menu bar" = "macOS가 %@ 아이콘을 가릴 수 없어 메뉴 막대에 남습니다";
+"Allow" = "허용";
+"macOS keeps the menu bar switches in this folder. Just click Allow." = "macOS는 메뉴 막대 스위치를 이 폴더에 보관합니다. 허용을 클릭하기만 하면 됩니다.";
+"Menu bar switches" = "메뉴 막대 스위치";
+"To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "메뉴 막대 앱을 화살표 하나에 모읍니다. LiquidSnap을 종료하면 다시 켜집니다.";
+"Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "선택 사항. 메뉴 막대 앱을 화살표 하나에 모읍니다. LiquidSnap을 종료하면 다시 켜집니다.";

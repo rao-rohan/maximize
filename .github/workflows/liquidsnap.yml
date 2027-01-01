@@ -124,9 +124,7 @@ jobs:
         timeout-minutes: 9
         run: |
           bin="$(swift build -c release --show-bin-path)/LiquidSnap"
-          cp "$bin" /tmp/ExtraTest; /tmp/ExtraTest --drive --extra > /dev/null 2>&1 & extra=$!
-          sleep 1
-          LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 -dropIntoWindows 1 -barApps 1 > out/app-files.log 2>&1 & app=$!
+          LIQUIDSNAP_LOG=1 "$bin" -catchScreenshots 1 -dropIntoWindows 1 > out/app-files.log 2>&1 & app=$!
           sleep 3
           screencapture -v -V 225 -x out/files.mov & recorder=$!
           sleep 1
@@ -136,8 +134,32 @@ jobs:
           if [ $status != 0 ]; then perl -e 'alarm 40; exec @ARGV' sudo sample $app 2 -mayDie -file out/stuck-LiquidSnap.txt > /dev/null 2>&1 || true; fi
           (sleep 70; kill -INT $recorder 2>/dev/null) & wait $recorder || true
           kill -0 $app || { echo "app crashed"; status=1; }
-          kill $app $extra; sleep 1
+          kill $app; sleep 1
           echo "screenshot location afterwards: $(defaults read com.apple.screencapture location 2>&1)"
+          exit $status
+      - name: The menu bar
+        if: always() && steps.icons.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          bin="$(swift build -c release --show-bin-path)/LiquidSnap"
+          cp "$bin" /tmp/ExtraTest; /tmp/ExtraTest --drive --extra > /dev/null 2>&1 & extra=$!
+          sleep 2
+          LIQUIDSNAP_LOG=1 "$bin" -skipWelcome 1 -barApps 1 > out/app-bar.log 2>&1 & app=$!
+          sleep 4
+          screencapture -v -V 75 -x out/bar.mov & recorder=$!
+          sleep 1
+          status=0
+          perl -e 'alarm 110; exec @ARGV' "$bin" --drive-bar > out/bar.log 2>&1 || status=$?
+          kill -0 $app || { echo "app crashed"; status=1; }
+          # Quitting brings every icon back.
+          kill $app; sleep 2
+          if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]; then
+            if python3 scripts/bar-switch.py /tmp/ExtraTest; then echo "ok    quitting turns the other app's icon back on" >> out/bar.log
+            else echo "FAIL  quitting turns the other app's icon back on" >> out/bar.log; status=1; fi
+          fi
+          cat out/bar.log; echo ---; cat out/app-bar.log
+          (sleep 50; kill -INT $recorder 2>/dev/null) & wait $recorder || true
+          kill $extra
           exit $status
       - name: The rest of joining windows
         if: always() && steps.icons.outcome == 'success'

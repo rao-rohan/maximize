@@ -19,6 +19,9 @@ final class SettingsModel {
     @ObservationIgnored var openFrame: (SavedFrame) -> Void = { _ in }
     @ObservationIgnored var bringIn: () -> Int = { 0 }
     @ObservationIgnored var retakeIcons: () -> Void = {}
+    /// Opens macOS's folder of menu bar switches, to be allowed.
+    @ObservationIgnored var allowSwitches: () -> Void = {}
+    @ObservationIgnored var needsSwitches: () -> Bool = { false }
     @ObservationIgnored var putAllAway: () -> Void = {}
     @ObservationIgnored var showGuide: () -> Void = {}
 
@@ -194,8 +197,10 @@ struct SettingsView: View {
             }
         } footer: { Text("Battery, clock, sound, Wi-Fi and Now Playing each have a line.") }
         Section {
-            Toggle("Menu bar apps under one arrow", isOn: $model.preferences.barApps).disabled(!MenuBar.canPutAway)
-            if !MenuBar.canPutAway { Text("macOS 26 gives apps no way to move other icons, so yours stay in the bar.").foregroundStyle(.secondary) }
+            Toggle("Menu bar apps under one arrow", isOn: $model.preferences.barApps)
+            if model.preferences.barApps, model.needsSwitches() {
+                LabeledContent("Your icons are still in the menu bar") { Button("Allow…") { model.allowSwitches(); model.refresh() } }
+            }
             Picker("Also from the edge of the screen", selection: $model.preferences.barEdge) {
                 Text("Off").tag("off")
                 ForEach(["left", "right"].filter { $0 != DockIcons.edge.rawValue }, id: \.self) { Text($0 == "left" ? "Left" : "Right").tag($0) }
@@ -205,13 +210,13 @@ struct SettingsView: View {
                     Button("Put Away") { model.putAllAway() }
                     Button("Bring Back") { model.preferences.barApps = false }.disabled(!model.preferences.barApps)
                 }
-            }.disabled(!MenuBar.canPutAway)
+            }
             Picker("Icons", selection: $model.preferences.barIconsOwn) {
                 Text("The app’s own").tag(true)
                 Text("As in the menu bar").tag(false)
-            }.disabled(!MenuBar.canPutAway)
-            Toggle("Show names", isOn: $model.preferences.barNames).disabled(!MenuBar.canPutAway)
-            Button("Take New Pictures of the Icons") { model.retakeIcons() }.disabled(!MenuBar.canPutAway || model.preferences.barIconsOwn)
+            }
+            Toggle("Show names", isOn: $model.preferences.barNames)
+            Button("Take New Pictures of the Icons") { model.retakeIcons() }.disabled(model.preferences.barIconsOwn)
         }
     }
 
@@ -308,6 +313,9 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 permission(Permission.name, "Needed. Sees what is under your pointer and moves windows.", AXIsProcessTrusted(), "Privacy_Accessibility")
                 permission("Screen Recording", "Pictures of your windows while they move, and in the Dock’s drops. Nothing is recorded or saved.", CGPreflightScreenCaptureAccess(), "Privacy_ScreenCapture")
+                if BarApps.usesSwitches {
+                    permission("Menu bar switches", "To put menu bar apps under one arrow. Turned back on when LiquidSnap quits.", !model.needsSwitches(), nil)
+                }
                 permission("Calendars", "Your next meeting, when you rest on the clock.", EKEventStore.authorizationStatus(for: .event) == .fullAccess, "Privacy_Calendars")
                 permission("Location", "Only for the name of your Wi-Fi network.", [.authorizedAlways, .authorized].contains(CLLocationManager().authorizationStatus), "Privacy_LocationServices")
                 permission("Automation", "Asks Music or Spotify for the song, and Pages, Numbers or Keynote for a PDF.", nil, "Privacy_Automation")
@@ -317,27 +325,28 @@ struct SettingsView: View {
         Text("LiquidSnap never uses the network.").foregroundStyle(.secondary)
     }
 
-    private func permission(_ name: LocalizedStringKey, _ why: LocalizedStringKey, _ on: Bool?, _ page: String) -> some View {
+    private func permission(_ name: LocalizedStringKey, _ why: LocalizedStringKey, _ on: Bool?, _ page: String?) -> some View {
         HStack(alignment: .top) {
             Image(systemName: on == nil ? "questionmark.circle" : on == true ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(on == true ? .green : .secondary)
                 .accessibilityLabel(on == true ? "Allowed" : on == nil ? "macOS asks when it’s needed" : "Not allowed")
             VStack(alignment: .leading) { Text(name); Text(why).font(.callout).foregroundStyle(.secondary) }
             Spacer()
-            Button("Open Settings…") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(page)") { NSWorkspace.shared.open(url) }
-            }
+            if let page {
+                Button("Open Settings…") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(page)") { NSWorkspace.shared.open(url) }
+                }
+            } else if on == false { Button("Allow…") { model.allowSwitches() } }
         }
     }
 
     private var switches: [(name: String, place: String, value: Binding<Bool>)] {
         let p = $model.preferences
         let finder = String(localized: "Finder"), bar = String(localized: "Menu Bar"), dock = String(localized: "Dock"), edge = String(localized: "Edge"), windows = String(localized: "Windows")
-        var all: [(String, String, Binding<Bool>)] = [
+        let all: [(String, String, Binding<Bool>)] = [
             (String(localized: "Drop into any folder"), finder, p.dropIntoFolders), (String(localized: "Take files out with the shortcut"), finder, p.takeFilesOut),
             (String(localized: "Edit files where they are"), finder, p.editFiles),
-            (String(localized: "Show when I rest on an icon"), bar, p.barOnRest)]
-        if MenuBar.canPutAway { all.append((String(localized: "Menu bar apps under one arrow"), bar, p.barApps)) }
+            (String(localized: "Show when I rest on an icon"), bar, p.barOnRest), (String(localized: "Menu bar apps under one arrow"), bar, p.barApps)]
         return all + [
             (String(localized: "Show windows when I rest on an app"), dock, p.dockOnRest), (String(localized: "Drop a file into any window"), dock, p.dropIntoWindows),
             (String(localized: "Screenshots and recordings"), edge, p.catchScreenshots), (String(localized: "AirDrops"), edge, p.catchAirDrops), (String(localized: "Peek when something lands"), edge, p.peek),
@@ -469,6 +478,9 @@ struct WelcomeView: View {
                     _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
                 }
                 ask("Screen Recording", "For still pictures of windows as they move. Without it they move with no picture.", CGPreflightScreenCaptureAccess()) { CGRequestScreenCaptureAccess() }
+                if BarApps.usesSwitches {
+                    ask("Menu bar switches", "Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits.", !model.needsSwitches()) { model.allowSwitches() }
+                }
                 Text("Everything stays on this Mac. LiquidSnap never uses the network.").foregroundStyle(.secondary)
             }
         }
@@ -491,7 +503,7 @@ struct WelcomeView: View {
                 Toggle("Edit files where they are", isOn: $model.preferences.editFiles)
                 Toggle("Screenshots and recordings at the edge", isOn: $model.preferences.catchScreenshots)
                 Toggle("Show when I rest on an icon", isOn: $model.preferences.barOnRest)
-                if MenuBar.canPutAway { Toggle("Menu bar apps under one arrow", isOn: $model.preferences.barApps) }
+                Toggle("Menu bar apps under one arrow", isOn: $model.preferences.barApps)
             }.formStyle(.grouped)
         }
     }

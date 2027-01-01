@@ -238,7 +238,6 @@
 "None" = "なし";
 "Battery, clock, sound, Wi-Fi and Now Playing each have a line." = "バッテリー、時計、サウンド、Wi-Fi、再生中にそれぞれ1行表示します。";
 "Menu bar apps under one arrow" = "メニューバーのアプリを矢印にまとめる";
-"macOS 26 gives apps no way to move other icons, so yours stay in the bar." = "macOS 26ではほかのアイコンを動かせないため、メニューバーに残ります。";
 "Also from the edge of the screen" = "画面の端からも出す";
 "Off" = "オフ";
 "Left" = "左";
@@ -315,3 +314,11 @@
 "Try it" = "試してみましょう";
 "Rest on an app in the Dock to see its windows." = "Dockのアプリの上で止めると、そのウインドウが見えます。";
 "Point at a file and double-tap Option to edit it right there." = "ファイルを指してOptionを2回押すと、その場で編集できます。";
+"Your icons are still in the menu bar" = "アイコンはまだメニューバーにあります";
+"macOS didn’t let LiquidSnap move your menu bar icons" = "macOSがメニューバーのアイコンの移動を許可しませんでした";
+"macOS can’t hide the icon of %@, so it stays in the menu bar" = "macOSは%@のアイコンを隠せないため、メニューバーに残ります";
+"Allow" = "許可";
+"macOS keeps the menu bar switches in this folder. Just click Allow." = "macOSはメニューバーのスイッチをこのフォルダに保存しています。「許可」をクリックするだけです。";
+"Menu bar switches" = "メニューバーのスイッチ";
+"To put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "メニューバーのアプリを1つの矢印にまとめます。LiquidSnapを終了すると元に戻ります。";
+"Optional, to put menu bar apps under one arrow. Turned back on when LiquidSnap quits." = "任意。メニューバーのアプリを1つの矢印にまとめます。LiquidSnapを終了すると元に戻ります。";
