@@ -1,0 +1,138 @@
+name: LiquidSnap release
+
+# Builds the download once, tries that same file on several versions of macOS, and only then
+# publishes it. Signed without a certificate: this repository holds none.
+on:
+  push:
+    paths: ["LiquidSnap/Support/Info.plist", ".github/workflows/liquidsnap-release.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults: { run: { working-directory: LiquidSnap } }
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: version
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Support/Info.plist)
+          if gh release view "liquidsnap-$version" > /dev/null 2>&1; then echo "::error::$version is already published. Raise the version in Info.plist."; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: SIGN_IDENTITY=- UNIVERSAL=1 ./scripts/build.sh
+      - name: Check and pack
+        run: |
+          bin=build/LiquidSnap.app/Contents/MacOS/LiquidSnap
+          lipo "$bin" -verify_arch arm64 x86_64
+          # The automated runs move windows and delete files. They must not be in what people get.
+          if strings - "$bin" | grep -e "--drive"; then echo "::error::The test drivers are in the app"; exit 1; fi
+          mkdir -p dist
+          ditto -c -k --keepParent build/LiquidSnap.app "dist/LiquidSnap-${{ steps.version.outputs.version }}.zip"
+          cd dist; shasum -a 256 *.zip | tee SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: download, path: LiquidSnap/dist, if-no-files-found: error }
+
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [xcode-27, macos-26, macos-15, macos-15-intel]
+    name: try (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    defaults: { run: { working-directory: LiquidSnap } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: download, path: LiquidSnap/dist }
+      - name: Install the download
+        run: |
+          mkdir -p out
+          (cd dist; shasum -a 256 -c SHA256.txt)
+          ditto -x -k dist/*.zip /Applications
+          codesign --verify --strict --deep /Applications/LiquidSnap.app
+      - name: Opens as an app
+        timeout-minutes: 3
+        run: |
+          perl -e 'alarm 30; exec @ARGV' open /Applications/LiquidSnap.app
+          sleep 12
+          screencapture -x out/first-start.png || true
+          pid=$(pgrep -f /Applications/LiquidSnap.app/Contents/MacOS/LiquidSnap) || { echo "::error::It isn't running"; ls ~/Library/Logs/DiagnosticReports; exit 1; }
+          cat ~/Library/Logs/LiquidSnap.log
+          kill $pid; sleep 2
+          # The next step starts it again, without the questions of a first start.
+          killall UserNotificationCenter 2>/dev/null || true
+      - name: The test driver, which is a program of its own here
+        env: { LIQUIDSNAP_DRIVE: 1 }
+        run: |
+          swift build -c release --product LiquidSnap
+          cp "$(swift build -c release --show-bin-path)/LiquidSnap" /tmp/driver
+      - name: Open real apps
+        timeout-minutes: 6
+        run: |
+          for i in $(seq 40); do echo "Line $i: this text should reflow, not stretch, when the window is resized."; done > /tmp/Newsletter.txt
+          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceMotion -bool false || true
+          defaults write com.apple.dock autohide -bool false
+          limit() { local t=$1; shift; perl -e 'alarm shift; exec @ARGV' "$t" "$@"; }
+          limit 60 open -a TextEdit /tmp/Newsletter.txt > /dev/null 2>&1 &
+          limit 60 open -a Terminal > /dev/null 2>&1 &
+          limit 60 open /Applications > /dev/null 2>&1 &
+          limit 90 swift scripts/prepare-test-display.swift || true
+          for app in TextEdit Terminal Finder; do
+            for try in $(seq 40); do
+              n=$(limit 10 osascript -e "tell application \"System Events\" to count windows of process \"$app\"" 2>/dev/null || echo 0)
+              if [ "$n" -gt 0 ]; then echo "$app is ready"; break; fi
+              if [ $((try % 10)) = 0 ] && [ $app = TextEdit ]; then limit 5 open -a TextEdit /tmp/Newsletter.txt || true; fi
+              sleep 2
+            done
+          done
+          sleep 5
+      - name: Windows
+        timeout-minutes: 5
+        run: |
+          LIQUIDSNAP_LOG=1 /Applications/LiquidSnap.app/Contents/MacOS/LiquidSnap -skipWelcome 1 > out/app-windows.log 2>&1 & app=$!
+          sleep 4
+          status=0
+          perl -e 'alarm 150; exec @ARGV' /tmp/driver --drive Finder TextEdit Terminal > out/windows.log 2>&1 || status=$?
+          cat out/windows.log; echo ---; cat out/app-windows.log
+          kill $app || { echo "app crashed"; status=1; }
+          exit $status
+      - name: Files and edges
+        if: always()
+        timeout-minutes: 8
+        run: |
+          LIQUIDSNAP_LOG=1 /Applications/LiquidSnap.app/Contents/MacOS/LiquidSnap -skipWelcome 1 -catchScreenshots 1 -dropIntoWindows 1 > out/app-files.log 2>&1 & app=$!
+          sleep 3
+          status=0
+          perl -e 'alarm 290; exec @ARGV' /tmp/driver --drive-files > out/files.log 2>&1 || status=$?
+          cat out/files.log; echo ---; cat out/app-files.log
+          kill $app || { echo "app crashed"; status=1; }
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "try-${{ matrix.os }}", path: LiquidSnap/out }
+
+  publish:
+    needs: [build, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: download, path: dist }
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          version=${{ needs.build.outputs.version }}
+          { cat LiquidSnap/TESTING.md; echo; echo '```'; cat dist/SHA256.txt; echo '```'; } > notes.md
+          gh release create "liquidsnap-$version" dist/*.zip --prerelease --latest=false --target "$GITHUB_SHA" --title "LiquidSnap $version (test version)" --notes-file notes.md
