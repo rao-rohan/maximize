@@ -566,7 +566,14 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
             guard let b = await buttonNamed("Layout") else { return false }
             await click(b); await pause(900)
             guard let c = await buttonNamed(name) else { say("      offered: \(await buttons().map(\.label))"); return false }
-            await click(c); await pause(2600)
+            let all = [main, second] + (await finderWindows().first.map { [$0] } ?? [])
+            func places() -> [CGRect?] { all.map(frame) }
+            let before = places()
+            await click(c)
+            _ = await becomes(within: 8000) { places() != before }
+            // And until they have come to rest.
+            var last = places()
+            for _ in 0..<10 { await pause(700); let now = places(); if now == last { break }; last = now }
             return true
         }
         check(await choose("Columns") && frame(second).flatMap { s in frame(main).map { abs($0.minY - s.minY) <= 2 && !$0.intersects(s) } } == true, "above and below become side by side")
