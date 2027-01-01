@@ -104,6 +104,7 @@ extension DemoDriver {
 
     private func keeping() async {
         await openEdge()
+        if let a = await item("Beach.png"), let b = await item("Poster.png") { check(abs(a.midY - b.midY) < 2, "two pictures are side by side: \(a) \(b)") }
         guard let beach = await item("Beach.png") else { check(false, "both are at the edge: \(await elements(kAXImageRole).map(\.label))"); return }
         await move(to: CGPoint(x: beach.midX, y: beach.midY), seconds: 0.4); await pause(300)
         await rightClick(); await pause(900)
@@ -146,7 +147,9 @@ extension DemoDriver {
               (try? Data("The plan".utf8).write(to: papers.appendingPathComponent("Plan.txt"))) != nil, picture(papers.appendingPathComponent("Sketch.png"), 0.6) else { check(false, "test setup: a folder"); return }
         defer { for u in [papers, taken] { try? fm.removeItem(at: u) } }
         await pause(3000)
-        guard let icon = await desktopIcon("Papers", finder) else { check(false, "test setup: the folder shows on the desktop"); return }
+        var place = await desktopIcon("Papers", finder)
+        for _ in 0..<5 where place == nil { await pause(1000); place = await desktopIcon("Papers", finder) }
+        guard let icon = place else { check(false, "test setup: the folder shows on the desktop"); return }
         await move(to: CGPoint(x: icon.midX, y: icon.midY), seconds: 0.5); await pause(400)
         await doubleTap(); await pause(1600)
         guard let sketch = await buttonNamed("Sketch.png") else { check(false, "the folder opens in a column: \(await buttons().map(\.label))"); return }

@@ -34,7 +34,8 @@ final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         let layout = NSCollectionViewFlowLayout()
         layout.itemSize = CGSize(width: 136, height: 112)
         layout.minimumInteritemSpacing = 6; layout.minimumLineSpacing = 6
-        layout.sectionInset = NSEdgeInsets(top: 2, left: 12, bottom: 10, right: 12)
+        // Narrow enough for two columns beside a scroll bar that always shows.
+        layout.sectionInset = NSEdgeInsets(top: 2, left: 8, bottom: 10, right: 8)
         layout.headerReferenceSize = CGSize(width: 100, height: 24)
         grid.collectionViewLayout = layout
         grid.isSelectable = true; grid.allowsMultipleSelection = true; grid.allowsEmptySelection = true
@@ -45,7 +46,7 @@ final class ShelfView: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         grid.dataSource = self; grid.delegate = self
         grid.owner = self
         scroll.documentView = grid
-        scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
+        scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
         [title, empty, scroll].forEach(addSubview)
     }
     required init?(coder: NSCoder) { nil }
