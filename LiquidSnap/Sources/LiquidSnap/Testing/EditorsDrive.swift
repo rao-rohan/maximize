@@ -232,7 +232,7 @@ extension DemoDriver {
         check(preview() != nil, "Space looks at the chosen picture: \(preview() ?? .zero)")
         await key(49, " ")
         await pause(1500)
-        check(preview() == nil, "and again puts it away")
+        check(await becomes { preview() == nil }, "and again puts it away")
         await move(to: CGPoint(x: 900, y: middle), seconds: 0.4)
         await pause(1500)
     }

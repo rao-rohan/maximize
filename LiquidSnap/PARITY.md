@@ -38,7 +38,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Rest on a Dock app: its windows come out, minimized ones too | tested |
 | Type to filter; click brings a window forward | tested |
 | Arrows, Return, Command-W, Escape | tested |
-| Windows on other desktops and in full screen | built (the test Macs have one desktop) |
+| Windows on other desktops and in full screen | tested with a full-screen window, which has a desktop of its own |
 | Drop a file into any window, which then goes back into the Dock | tested |
 
 ## Drop into any folder
@@ -56,7 +56,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 |---|---|
 | Panel beside the file, search, last used first, undo, crop | tested |
 | Photos, videos, PDFs, sound, any file: the tools' results | tested, except as below |
-| Blurring faces | built (no face to test with) |
+| Blurring faces | tested: covering a place so that it can't be read, and no camera details in the copy. Finding the face is macOS's work and was not tried: there is no picture of a real person on the test Macs |
 | AVIF | tested on macOS 26. macOS 15 can't write it, and it isn't offered there |
 | Pages, Numbers and Keynote to PDF | built (the apps aren't on the test Macs) |
 | Share menu, signature drawing, cover and timeline editors (trim, GIF) | tested |
@@ -67,9 +67,12 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Apps under one arrow, macOS 14 and 15 | tested on 15, where macOS itself moves icons past the arrow |
 | Apps under one arrow, macOS 27, through macOS's own switches: allowing the folder, an app's own menu, dragging an icon up or down, everything back on quitting | tested. On the test Macs macOS doesn't enforce the permission for that folder, so that part is only known to ask |
 | The same on macOS 26 | tested. The other app offers nothing there |
-| From the side of the screen | tested on 15 |
+| From the side of the screen | tested |
 | Rest on the clock | tested |
-| Rest on battery, sound and AirPods, Wi-Fi, now playing; next meeting | built (the test Macs have none of these) |
+| Rest on sound: where it plays, switching to another output and back | tested on 27 and 26 (the macOS 15 Mac has one output) |
+| Rest on the song: its name, pause and play | tested with Music |
+| Next meeting, after allowing the calendar | tested |
+| Rest on battery, AirPods, Wi-Fi; Spotify | built (the test Macs have none of these) |
 
 ## Screen edge
 | Feature | Status |
@@ -89,7 +92,7 @@ No run can say whether the motion feels right. That needs a person at a Mac.
 | Pause and resume | tested |
 | Six looks, three before macOS 26 | built; pictures of the settings looked at |
 | Settings, nine languages, welcome guide | pictures looked at in English, German and Japanese. Translations not checked by native speakers |
-| Open at login | built (needs an installed, signed copy) |
+| Open at login | tested: macOS lists it after the switch in settings is turned on, and no longer after it is off. No run has logged out and in |
 | Name of the needed permission on macOS 27 and 27.3 | built from their guide, in English only |
 | New features marked New after an update | left out: there has been no update |
 | Joining windows switched off at first | differs: on here, since it is this app's main purpose |

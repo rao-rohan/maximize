@@ -233,19 +233,36 @@ final class Coordinator {
 
     // MARK: Dragging
 
-    /// The window picked up while something was still moving. Its drag counts from when that ends.
-    private var missed: WindowKey?
+    /// The window picked up while something was still moving, and where. Its drag counts from when
+    /// that ends.
+    private var missed: (window: ListedWindow, pointer: CGPoint, option: Bool)?
+
+    /// The hand may hold still by the time the animation ends, and then no event would say that it
+    /// has a window.
+    private func pickUpMissed() {
+        guard let (window, start, option) = missed, drag == nil, NSEvent.pressedMouseButtons & 1 != 0, box(with: window.key) == nil,
+              let now = ListedWindow.current().first(where: { $0.key == window.key })?.frame else { return }
+        let point = Pointer.location, by = CGVector(dx: point.x - start.x, dy: point.y - start.y)
+        // It went where the hand went, so the hand moved it and not the animation.
+        guard hypot(by.dx, by.dy) > 3, now.size == window.frame.size,
+              hypot(now.minX - window.frame.minX - by.dx, now.minY - window.frame.minY - by.dy) < 8 else { return }
+        missed = nil
+        drag = Drag(window, stages: stages, option: option, tuning: tuning)
+        updateDrag()
+        catchUp()
+    }
 
     private func mouse(_ type: NSEvent.EventType, option: Bool) {
         guard isEnabled else { drag = nil; missed = nil; return }
         let point = space.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)).origin
         if busy {
             drag = nil
-            if type == .leftMouseDown { missed = ListedWindow.current().first { $0.frame.contains(point) }?.key }
+            if type == .leftMouseDown { missed = ListedWindow.current().first { $0.frame.contains(point) }.map { ($0, point, option) } }
+            missed?.option = option
             if type == .leftMouseUp { missed = nil }
             return
         }
-        if type == .leftMouseDragged, drag == nil, let key = missed, box(with: key) == nil {
+        if type == .leftMouseDragged, drag == nil, let key = missed?.window.key, box(with: key) == nil {
             drag = ListedWindow.current().first { $0.key == key }.map { Drag($0, stages: stages, option: option, tuning: tuning) }
         }
         missed = nil
@@ -385,6 +402,7 @@ final class Coordinator {
             await work()
             busy = false
             refreshVisibility()
+            pickUpMissed()
         }
     }
 

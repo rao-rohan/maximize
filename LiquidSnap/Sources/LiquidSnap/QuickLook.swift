@@ -36,13 +36,14 @@ final class QuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource {
 
     /// The preview can take the keyboard as it opens, some time after it was asked to. LiquidSnap is
     /// never the active app, so the keys would then go to whichever app is: a second Space would
-    /// open Finder's preview instead of closing this one. Later clicks in the preview still work.
+    /// open Finder's preview instead of closing this one. On a slow Mac that takes seconds. A click
+    /// gives the preview the keyboard for good.
     private func keepKeyboard(in owner: NSWindow?) {
         keeper?.cancel()
         keeper = Task { @MainActor [weak self, weak owner] in
-            for _ in 0..<12 {
+            for _ in 0..<60 {
                 try? await Task.sleep(for: .milliseconds(80))
-                guard !Task.isCancelled, let self, self.isShown, let owner, owner.isVisible else { return }
+                guard !Task.isCancelled, let self, self.isShown, let owner, owner.isVisible, NSEvent.pressedMouseButtons == 0 else { return }
                 if !owner.isKeyWindow { owner.makeKey() }
             }
         }

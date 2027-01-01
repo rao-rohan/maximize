@@ -51,7 +51,39 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         print(String(format: "%6.2fs  %@", (clock.now - started) / .seconds(1), text)); fflush(stdout)
     }
     func check(_ ok: Bool, _ text: String) { say((ok ? "ok    " : "FAIL  ") + text); if !ok { failures += 1 } }
-    func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    /// Waits at least this long. With nothing in hand also until LiquidSnap is done: these Macs
+    /// differ in speed by ten times from one run to the next.
+    func pause(_ ms: Int) async {
+        try? await Task.sleep(for: .milliseconds(ms))
+        guard ms >= 500, NSEvent.pressedMouseButtons & 1 == 0 else { return }
+        var used = appTime()
+        for _ in 0..<20 {
+            try? await Task.sleep(for: .milliseconds(200))
+            let now = appTime()
+            if now - used < 0.02 { return }
+            used = now
+        }
+    }
+
+    /// The processor time the app under test has used so far, in seconds.
+    private func appTime() -> Double {
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        return NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").reduce(0) { sum, app in
+            var info = rusage_info_v2()
+            let pid = app.processIdentifier
+            let isRead = pid != getpid() && withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+            } == 0
+            return isRead ? sum + Double(info.ri_user_time + info.ri_system_time) * Double(base.numer) / Double(base.denom) / 1e9 : sum
+        }
+    }
+
+    /// Whether something becomes true in time.
+    func becomes(within ms: Int = 5000, _ condition: () async -> Bool) async -> Bool {
+        for _ in 0..<(ms / 100) { if await condition() { return true }; try? await Task.sleep(for: .milliseconds(100)) }
+        return await condition()
+    }
 
     private func run() async {
         _ = started
@@ -739,13 +771,15 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         return await AXQueues.run(pid: pid) {
             for icon in BarItems.all([(pid, "", nil)]) {
                 AXUIElementPerformAction(icon.element, kAXPressAction as CFString) // Times out while the menu is open.
-                Thread.sleep(forTimeInterval: 0.6)
                 func find(_ e: AXUIElement, _ depth: Int) -> AXUIElement? {
                     if (try? AXWindow.copy(e, kAXTitleAttribute)) as? String == title { return e }
                     guard depth < 4 else { return nil }
                     return ((try? AXWindow.copy(e, kAXChildrenAttribute)) as? [AXUIElement] ?? []).lazy.compactMap { find($0, depth + 1) }.first
                 }
-                if let item = find(icon.element, 0) { AXUIElementPerformAction(item, kAXPressAction as CFString); return true }
+                for _ in 0..<10 {
+                    Thread.sleep(forTimeInterval: 0.6) // A slow Mac takes a while to open it.
+                    if let item = find(icon.element, 0) { AXUIElementPerformAction(item, kAXPressAction as CFString); return true }
+                }
                 AXUIElementPerformAction(icon.element, kAXCancelAction as CFString)
             }
             return false

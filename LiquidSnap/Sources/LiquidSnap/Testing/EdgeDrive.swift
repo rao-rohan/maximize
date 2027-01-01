@@ -87,6 +87,7 @@ extension DemoDriver {
         guard let peek else { check(false, "the third picture peeks out"); return }
         await move(to: CGPoint(x: peek.midX, y: peek.midY), seconds: 0.4)
         await pause(200)
+        if await item("Ticket.png") == nil { say("      the peek was over before the pointer got there") }
         await press()
         await drag(by: CGPoint(x: 1500 - peek.midX, y: 880 - peek.midY), seconds: 1.0)
         await pause(900); await release()
@@ -159,7 +160,7 @@ extension DemoDriver {
         await key(49, " "); await pause(2000)
         check(preview() != nil, "Space looks at a file in a folder: \(preview() ?? .zero)")
         await key(49, " "); await pause(1500)
-        check(preview() == nil, "and again puts it away")
+        check(await becomes { preview() == nil }, "and again puts it away")
         guard let plan = await buttonNamed("Plan.txt") else { check(false, "the column is still there"); return }
         await move(to: CGPoint(x: plan.midX, y: plan.midY), seconds: 0.4)
         await press()
