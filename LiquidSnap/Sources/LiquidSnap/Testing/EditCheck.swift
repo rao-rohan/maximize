@@ -62,6 +62,8 @@ enum EditCheck {
         check(collage.width == 2400 && row.width == 1800, "photo collage")
         check(PDFDocument(url: try PhotoEdits.pdf([file, png]))?.pageCount == 2, "photos to a PDF, a page each")
         let safe = try PhotoEdits.shareSafely(file)
+        let covered = try PhotoEdits.hide([CGRect(x: 0.05, y: 0.42, width: 0.3, height: 0.16)], in: PhotoEdits.load(file)), left = try PhotoEdits.text(in: covered)
+        check(covered.width == 3000 && !left.contains("Harbour") && left.contains("4711"), "what is hidden can't be read, and the rest can: \(left)")
         check((try PhotoEdits.load(safe.url)).width == 3000, "photo safe copy (no face in this one: \(safe.faces))")
         check(try Data(contentsOf: file) == before, "the photo itself is untouched")
     }

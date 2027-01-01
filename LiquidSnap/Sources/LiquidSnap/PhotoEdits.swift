@@ -126,20 +126,27 @@ enum PhotoEdits {
 
     /// Blurs every face and writes no location, date or camera details.
     static func shareSafely(_ file: URL) throws -> (url: URL, faces: Int) {
-        let image = try load(file)
-        let request = VNDetectFaceRectanglesRequest()
+        let image = try load(file), request = VNDetectFaceRectanglesRequest()
         try VNImageRequestHandler(cgImage: image).perform([request])
-        let faces = request.results ?? [], whole = CIImage(cgImage: image)
+        let faces = (request.results ?? []).map(\.boundingBox)
+        return (try save(hide(faces, in: image), like: file, String(localized: "safe")), faces.count)
+    }
+
+    /// - Parameter places: in fractions of the picture, from its bottom-left corner.
+    static func hide(_ places: [CGRect], in image: CGImage) throws -> CGImage {
+        let whole = CIImage(cgImage: image)
         var result = whole
-        for face in faces {
-            let r = VNImageRectForNormalizedRect(face.boundingBox, image.width, image.height).insetBy(dx: -CGFloat(image.width) * face.boundingBox.width * 0.12, dy: -CGFloat(image.height) * face.boundingBox.height * 0.18)
+        for place in places {
+            // Hair and chin too.
+            let r = VNImageRectForNormalizedRect(place, image.width, image.height)
+                .insetBy(dx: -CGFloat(image.width) * place.width * 0.12, dy: -CGFloat(image.height) * place.height * 0.18)
             // Large blocks first: a blur alone can be partly reversed.
             let blocks = whole.clampedToExtent().applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: max(8, r.width / 7), kCIInputCenterKey: CIVector(x: r.midX, y: r.midY)])
                 .applyingGaussianBlur(sigma: Double(r.width / 18)).cropped(to: r)
             result = blocks.composited(over: result)
         }
         guard let out = context.createCGImage(result, from: whole.extent) else { throw EditError.failed }
-        return (try save(out, like: file, String(localized: "safe")), faces.count)
+        return out
     }
 
     /// A picture, then for a large one overlapping parts of it. A screenshot's small text is lost
@@ -161,12 +168,19 @@ enum PhotoEdits {
     }
 
     static func text(in image: CGImage) throws -> String {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.automaticallyDetectsLanguage = true
-        request.minimumTextHeight = 0.006
-        try VNImageRequestHandler(cgImage: image).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        func read(_ level: VNRequestTextRecognitionLevel, anyLanguage: Bool) throws -> String {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = level
+            request.automaticallyDetectsLanguage = anyLanguage
+            request.minimumTextHeight = 0.006
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        }
+        // Not every Mac can tell languages apart, or has the slower reader: macOS 27 in a virtual
+        // machine fails at it. A plainer reading beats none.
+        do { return try read(.accurate, anyLanguage: true) } catch { Log.note("reading text again, without the language: \(error)") }
+        do { return try read(.accurate, anyLanguage: false) } catch { Log.note("reading text again, quickly: \(error)") }
+        return try read(.fast, anyLanguage: false)
     }
 
     // MARK: Several

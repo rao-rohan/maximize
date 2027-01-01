@@ -3,6 +3,7 @@ import Foundation
 /// A short log at ~/Library/Logs/LiquidSnap.log, for finding out what went wrong.
 enum Log {
     private static let prints = ProcessInfo.processInfo.environment["LIQUIDSNAP_LOG"] != nil
+    private static let started = ProcessInfo.processInfo.systemUptime
     private static let queue = DispatchQueue(label: "log", qos: .utility)
     /// The test driver isn't the app.
     private static let file: FileHandle? = {
@@ -18,7 +19,7 @@ enum Log {
     /// Timings and state only. Never window titles, file names or content.
     static func note(_ message: @autoclosure () -> String) {
         let line = message(), now = Date()
-        if prints { print("[LiquidSnap] \(line)"); fflush(stdout) }
+        if prints { print(String(format: "[LiquidSnap] %7.2f  %@", ProcessInfo.processInfo.systemUptime - started, line)); fflush(stdout) }
         queue.async { try? file?.write(contentsOf: Data("\(now.ISO8601Format()) \(line)\n".utf8)) }
     }
 }

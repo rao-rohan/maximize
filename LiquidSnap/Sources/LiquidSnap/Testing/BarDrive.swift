@@ -116,7 +116,7 @@ extension DemoDriver {
         return false
     }
 
-    private var liquidSnap: pid_t? {
+    var liquidSnap: pid_t? {
         let me = ProcessInfo.processInfo.processIdentifier
         let list = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
         return list.first { $0[kCGWindowOwnerName as String] as? String == "LiquidSnap" && $0[kCGWindowOwnerPID as String] as? Int32 != me }?[kCGWindowOwnerPID as String] as? Int32

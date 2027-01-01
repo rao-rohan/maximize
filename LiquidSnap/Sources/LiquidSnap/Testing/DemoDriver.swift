@@ -30,6 +30,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 UserDefaults.standard.set(["LiquidSnap"], forKey: "barKept")
                 exit(0)
             }
+            if CommandLine.arguments.contains("--drive-meeting") { exit(Self.addMeeting() ? 0 : 1) }
             if CommandLine.arguments.contains("--drive-edits") { exit(await EditCheck.run() == 0 ? 0 : 1) }
             if CommandLine.arguments.contains("--extra") { // Another app's menu bar icon, for the test.
                 extra = NSStatusBar.system.statusItem(withLength: 30)
@@ -39,7 +40,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 extra?.menu = menu
                 return
             }
-            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else if CommandLine.arguments.contains("--drive-limits") { await limits() } else if CommandLine.arguments.contains("--drive-editors") { await editors() } else if CommandLine.arguments.contains("--drive-bar") { await menuBar() } else if CommandLine.arguments.contains("--drive-edge") { await edge() } else { await run() }
+            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else if CommandLine.arguments.contains("--drive-limits") { await limits() } else if CommandLine.arguments.contains("--drive-editors") { await editors() } else if CommandLine.arguments.contains("--drive-bar") { await menuBar() } else if CommandLine.arguments.contains("--drive-system") { await system() } else if CommandLine.arguments.contains("--drive-edge") { await edge() } else { await run() }
             print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
             fflush(stdout)
             exit(failures == 0 ? 0 : 1)
@@ -289,7 +290,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     }
 
     /// The Dock picker's drops.
-    private func cards() async -> [(label: String, frame: CGRect, shown: Bool)] {
+    func cards() async -> [(label: String, frame: CGRect, shown: Bool)] {
         await buttons().filter { $0.frame.width > 150 }.map { ($0.label, $0.frame, $0.frame.height > 100) }
     }
 
@@ -1202,7 +1203,9 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     /// Takes hold of the title bar near its right end, clear of tabs and traffic lights.
     private func grab(_ w: AXWindow) async {
         guard let f = frame(w) else { return }
-        await move(to: CGPoint(x: f.maxX - 60, y: f.minY + 9), seconds: 0.4)
+        // macOS 27 has a button there in Finder's windows, and nothing just past the title.
+        let x = if #available(macOS 27, *), w.appName == "Finder" { f.minX + f.width * 0.5 } else { f.maxX - 60 }
+        await move(to: CGPoint(x: x, y: f.minY + 9), seconds: 0.4)
         await press()
     }
 

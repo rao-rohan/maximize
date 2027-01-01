@@ -84,6 +84,7 @@ final class GroupPill {
 enum Note {
     private static var current: MorphPanel?
     private static var timer: Task<Void, Never>?
+    private static var clicks: ClickCatcher?
 
     /// - Parameter action: a button beside the message, such as Undo.
     static func show(_ text: String, look: Look, actions: [(String, @MainActor () -> Void)] = [], seconds: Double = 5) {
@@ -98,6 +99,7 @@ enum Note {
         drop.body.addSubview(label)
         var x = 18 + textWidth + 14
         for b in buttons { b.frame = CGRect(x: x, y: 0, width: b.fittingSize.width, height: 42); x += b.frame.width + 14; drop.body.addSubview(b) }
+        if let panel = current, !buttons.isEmpty { clicks = ClickCatcher(over: drop.goal.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY), above: panel, buttons: buttons) }
         timer = Task { @MainActor in
             try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { close() }
@@ -150,9 +152,55 @@ enum Note {
 
     static func close() {
         timer?.cancel()
+        if let old = clicks {
+            old.orderOut(nil)
+            clicks = nil
+            // This may be running inside its own click.
+            Task { @MainActor in withExtendedLifetime(old) {} }
+        }
         guard let panel = current else { return }
         current = nil
         panel.tuck { CGRect(x: $0.goal.midX - 20, y: $0.goal.minY - 30, width: 40, height: 12) }
+    }
+}
+
+/// Takes the clicks on a note. The note's own panel covers the display, so it only takes the mouse
+/// once the app has seen the pointer arrive. On a busy Mac a quick click on Undo got there first,
+/// and landed on the desktop behind it.
+@MainActor
+private final class ClickCatcher: NSPanel {
+    init(over frame: CGRect, above panel: NSPanel, buttons: [PillButton]) {
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = panel.level
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        ignoresMouseEvents = false
+        collectionBehavior = panel.collectionBehavior
+        let content = Content()
+        content.buttons = buttons
+        content.setAccessibilityElement(false)
+        contentView = content
+        order(.above, relativeTo: panel.windowNumber)
+    }
+    override var canBecomeKey: Bool { false }
+
+    private final class Content: NSView {
+        var buttons: [PillButton] = []
+        private var pressed: PillButton?
+        /// The buttons lie in the note as they do here.
+        private func button(at event: NSEvent) -> PillButton? { buttons.first { $0.frame.contains(event.locationInWindow) } }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { pressed = button(at: event); pressed?.isPressed = true }
+        override func mouseUp(with event: NSEvent) {
+            guard let button = pressed else { return }
+            pressed = nil
+            button.isPressed = false
+            if self.button(at: event) === button { _ = button.accessibilityPerformPress() }
+        }
     }
 }
 
@@ -178,9 +226,10 @@ final class PillButton: NSView {
     }
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { label.alphaValue = 0.5 }
+    var isPressed = false { didSet { label.alphaValue = isPressed ? 0.5 : 1 } }
+    override func mouseDown(with event: NSEvent) { isPressed = true }
     override func mouseUp(with event: NSEvent) {
-        label.alphaValue = 1
+        isPressed = false
         if bounds.contains(convert(event.locationInWindow, from: nil)) { action() }
     }
     override func accessibilityPerformPress() -> Bool { action(); return true }

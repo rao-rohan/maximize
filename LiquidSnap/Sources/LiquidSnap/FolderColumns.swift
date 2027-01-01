@@ -35,8 +35,9 @@ final class FolderColumns {
         let view: ColumnView
         var rows: [Row] = []
         var isSearch = false
-        /// The folder just made here. Until the file passes over a row, letting go puts it in this one.
-        var made: URL?
+        /// The folder just made here, and where the file was held then. Until the file goes to
+        /// another row, letting go puts it in this one.
+        var made: (url: URL, at: CGPoint)?
         init(folder: URL, drop: Drop, view: ColumnView) { self.folder = folder; self.drop = drop; self.view = view }
     }
 
@@ -283,7 +284,8 @@ final class FolderColumns {
         case .footer: target = column.made == nil ? .newFolder(level) : nil
         case .none: target = nil
         }
-        if case .row = spot { column.made = nil }
+        // The rows also move under a file held still, as the column grows for the new one.
+        if case .row(let i) = spot, let made = column.made, column.rows[i].url != made.url, hypot(Pointer.location.x - made.at.x, Pointer.location.y - made.at.y) > 8 { column.made = nil }
         guard naming == nil || target != .newFolder(level) else { return }
         // Called again and again while the pointer is over the column, even when it is still.
         guard case .open(let t)? = steer.update(on: target, at: ProcessInfo.processInfo.systemUptime) else { return }
@@ -309,7 +311,7 @@ final class FolderColumns {
     private func put(_ spot: ColumnView.Spot, _ column: Column, copy: Bool) {
         var folder = column.folder
         if case .row(let i) = spot { folder = column.rows[i].url }
-        else if let made = column.made { folder = made } // On New Folder, or in the gap above it.
+        else if let made = column.made { folder = made.url } // On New Folder, or in the gap above it.
         else if column.isSearch { return }
         place(in: folder, copy: copy)
     }
@@ -348,7 +350,7 @@ final class FolderColumns {
                 // At the end, so that it comes up under the held file, ready for it.
                 let column = columns[level]
                 column.rows.append(Row(url: url.standardizedFileURL, name: name, isFolder: true, lit: true))
-                column.made = url.standardizedFileURL
+                column.made = (url.standardizedFileURL, Pointer.location)
                 grow(column)
                 column.view.show(column.rows, empty: "", toEnd: true)
                 add(url.standardizedFileURL, after: level, from: rowFrame(column, url.standardizedFileURL))
