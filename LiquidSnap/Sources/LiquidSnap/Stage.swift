@@ -37,6 +37,7 @@ final class Actor {
         [pinned, resized].forEach(host.addSublayer)
     }
 
+    var hasResized: Bool { resized.contents != nil }
     var isSettled: Bool { delay <= 0 && spring.isSettled && reveal == nil }
 
     func showResized(_ image: CGImage, size: CGSize, over duration: Double = 0.12) {

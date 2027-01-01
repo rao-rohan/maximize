@@ -235,30 +235,32 @@ final class Coordinator {
 
     /// The window picked up while something was still moving, and where. Its drag counts from when
     /// that ends.
-    private var missed: (window: ListedWindow, pointer: CGPoint, option: Bool)?
+    private var missed: (window: ListedWindow, pointer: CGPoint, option: Bool, droppedAt: CGPoint?)?
 
-    /// The hand may hold still by the time the animation ends, and then no event would say that it
-    /// has a window.
+    /// The hand may hold still by the time the animation ends, or have let go already, and then no
+    /// event would say that it took a window along.
     private func pickUpMissed() {
-        guard let (window, start, option) = missed, drag == nil, NSEvent.pressedMouseButtons & 1 != 0, box(with: window.key) == nil,
+        guard let (window, start, option, droppedAt) = missed else { return }
+        if droppedAt != nil { missed = nil }
+        guard drag == nil, droppedAt != nil || NSEvent.pressedMouseButtons & 1 != 0, box(with: window.key) == nil,
               let now = ListedWindow.current().first(where: { $0.key == window.key })?.frame else { return }
-        let point = Pointer.location, by = CGVector(dx: point.x - start.x, dy: point.y - start.y)
+        let point = droppedAt ?? Pointer.location, by = CGVector(dx: point.x - start.x, dy: point.y - start.y)
         // It went where the hand went, so the hand moved it and not the animation.
         guard hypot(by.dx, by.dy) > 3, now.size == window.frame.size,
               hypot(now.minX - window.frame.minX - by.dx, now.minY - window.frame.minY - by.dy) < 8 else { return }
         missed = nil
         drag = Drag(window, stages: stages, option: option, tuning: tuning)
         updateDrag()
-        catchUp()
+        if droppedAt == nil { catchUp() } else { endDrag() }
     }
 
     private func mouse(_ type: NSEvent.EventType, at point: CGPoint, option: Bool) {
         guard isEnabled else { drag = nil; missed = nil; return }
         if busy {
             drag = nil
-            if type == .leftMouseDown { missed = ListedWindow.current().first { $0.frame.contains(point) }.map { ($0, point, option) } }
+            if type == .leftMouseDown { missed = ListedWindow.current().first { $0.frame.contains(point) }.map { ($0, point, option, nil) } }
             missed?.option = option
-            if type == .leftMouseUp { missed = nil }
+            if type == .leftMouseUp { missed?.droppedAt = point }
             return
         }
         if type == .leftMouseDragged, drag == nil, let key = missed?.window.key, box(with: key) == nil {
@@ -522,17 +524,31 @@ final class Coordinator {
         if !stage.actors.isEmpty {
             if !reduceMotion {
                 for actor in stage.actors { if let f = box.actual[actor.key] { actor.spring.retarget(f) } }
-                if let content = try? await WindowCapture.shareableContent() {
-                    for actor in stage.actors {
-                        guard let f = box.actual[actor.key], f.size != from[actor.key]?.size else { continue }
-                        if let image = try? await WindowCapture.window(actor.key, in: content) { actor.showResized(image, size: f.size) }
-                    }
-                }
+                await showResized(stage.actors.filter { box.actual[$0.key]?.size != from[$0.key]?.size }, as: box.actual)
                 await stage.settle()
             }
             log("snap \(stage.frameReport)")
             await stage.finish(duration: reduceMotion ? 0.25 : tuning.crossfade)
         }
+    }
+
+    /// Gives stand-ins the picture of their window at its new size. Nobody can pick up a window
+    /// before this is over, so what takes longer is left out: the real one shows a moment later.
+    private func showResized(_ actors: [Actor], as frames: [WindowKey: CGRect]) async {
+        guard !actors.isEmpty else { return }
+        let pictures = Task { @MainActor in
+            guard let content = try? await WindowCapture.shareableContent() else { return }
+            await withTaskGroup(of: (WindowKey, CGImage?).self) { group in
+                for key in actors.map(\.key) { group.addTask { (key, try? await WindowCapture.window(key, in: content)) } }
+                for await (key, image) in group {
+                    guard !Task.isCancelled else { return }
+                    if let image, let size = frames[key]?.size { actors.first { $0.key == key }?.showResized(image, size: size) }
+                }
+            }
+        }
+        let end = ContinuousClock.now + .milliseconds(700)
+        while ContinuousClock.now < end, actors.contains(where: { !$0.hasResized }) { try? await Task.sleep(for: .milliseconds(15)) }
+        pictures.cancel()
     }
 
     private func apply(_ frames: [WindowKey: CGRect], to box: Box, visible: CGRect) async {

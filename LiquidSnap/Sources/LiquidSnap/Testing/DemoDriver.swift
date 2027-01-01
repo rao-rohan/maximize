@@ -1262,6 +1262,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     /// Takes the file under the pointer somewhere else. Nobody lets go before they see it in hand,
     /// and on a slow Mac macOS takes seconds to put it there.
     func carry(to p: CGPoint, seconds: Double = 1.2) async {
+        await pause(500)
         let board = NSPasteboard(name: .drag), before = board.changeCount, start = cursor
         await press()
         await drag(by: CGPoint(x: p.x - start.x, y: p.y - start.y), seconds: seconds)

@@ -166,7 +166,7 @@ final class MenuBar: NSObject {
 
     private func refresh() { if let shown { Task { await open(shown.what, shown.frame) } } }
 
-    private func open(_ what: Spot, _ frame: CGRect) async {
+    private func open(_ what: Spot, _ frame: CGRect, tries: Int = 3) async {
         generation += 1
         let mine = generation
         let lines: [InfoLine]
@@ -175,7 +175,14 @@ final class MenuBar: NSObject {
         case .arrow, .side: lines = await info.summary() + folderLine
         }
         let apps = what == .arrow || what == .side ? await self.apps.hidden() : []
-        guard mine == generation, spot?.what == what || shown?.what == what || isPinned, !(lines.isEmpty && apps.isEmpty && what != .arrow) else { return }
+        guard mine == generation, spot?.what == what || shown?.what == what || isPinned else { return }
+        if lines.isEmpty, apps.isEmpty, what != .arrow {
+            // While the icons are on their way out of the bar there is nothing to show yet.
+            guard what == .side, tries > 0 else { return }
+            try? await Task.sleep(for: .milliseconds(800))
+            if mine == generation, spot?.what == what { await open(what, frame, tries: tries - 1) }
+            return
+        }
         show(what, frame, lines, apps)
     }
 
