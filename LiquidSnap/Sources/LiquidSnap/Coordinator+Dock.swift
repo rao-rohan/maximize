@@ -13,12 +13,12 @@ extension Coordinator {
         guard isEnabled, let top = ListedWindow.current().first(where: { $0.frame.contains(point) }) else { return false }
         func hit(_ button: CGRect?) -> Bool { button?.offsetBy(dx: top.frame.minX, dy: top.frame.minY).contains(point) ?? false }
         if let box = box(with: top.key) {
-            guard box.isVisible || busy, hit(box.minimizeButtons[top.key] ?? self.singleButtons[top.key]) else { return false }
+            guard box.isVisible || busy, hit(box.minimizeButtons[top.key] ?? singleButtons[top.key]) else { return false }
             // In the middle of an animation this waits for its end. Let through, the click would
             // minimize one window and leave the others.
             whenFree { [weak self] in
                 guard let self, !box.isCollapsed, self.boxes.contains(where: { $0 === box }) else { return }
-                perform { [self] in await collapse(box) }
+                perform { [self] in await self.collapse(box) }
             }
             return true
         }
