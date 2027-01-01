@@ -39,6 +39,22 @@ jobs:
         run: |
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
             "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture','kTCCServicePostEvent')"
+      - name: The system's icon service answers
+        timeout-minutes: 6
+        run: |
+          swiftc scripts/icon-probe.swift -o /tmp/icon-probe
+          for try in 1 2 3 4 5; do
+            if perl -e 'alarm 20; exec @ARGV' /tmp/icon-probe; then
+              # What was waiting for it starts afresh.
+              if [ $try -gt 1 ]; then killall Dock Finder SystemUIServer 2>/dev/null || true; sleep 5; fi
+              exit 0
+            fi
+            echo "no answer, try $try: restarting the icon service on this test machine"
+            ps axo pid,etime,time,command | grep -i iconservices | grep -v grep || true
+            sudo killall -9 iconservicesd iconservicesagent 2>/dev/null || true
+            sleep 10
+          done
+          echo "::warning::This Mac's icon service never answered, so apps can't open windows on it"
       - name: Open real apps
         timeout-minutes: 6
         run: |
