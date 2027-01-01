@@ -2,6 +2,8 @@
 // one off. Only for the test Macs.
 //   bar-probe app          a menu bar app with the letters QQ
 //   bar-probe study <dir>  tries each way on it
+//   bar-probe grant <log>  as an app of its own: what it may read before and after choosing the folder
+//   bar-probe press        presses Return, for the open panel
 import AppKit
 
 let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Group Containers/group.com.apple.controlcenter/Library/Preferences/group.com.apple.controlcenter.plist")
@@ -14,6 +16,11 @@ if CommandLine.arguments.contains("app") {
     item.button?.title = "QQ"
     let menu = NSMenu(); menu.addItem(withTitle: "Probe menu", action: nil, keyEquivalent: ""); item.menu = menu
     withExtendedLifetime(item) { app.run() }
+}
+
+if CommandLine.arguments.contains("press") {
+    for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down)?.post(tap: .cghidEventTap); Thread.sleep(forTimeInterval: 0.05) }
+    exit(0)
 }
 
 let out = URL(fileURLWithPath: CommandLine.arguments.last ?? ".")
@@ -64,6 +71,50 @@ let ways: [(String, () -> Data?, (Data) -> Void)] = [
         do { try PropertyListSerialization.data(fromPropertyList: o, format: .binary, options: 0).write(to: file) } catch { say("  write failed \(error)") }
     }),
 ]
+if CommandLine.arguments.contains("grant") {
+    freopen(out.path, "a", stdout)
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    /// On another thread: macOS may hold a read while it asks the person.
+    func look(_ when: String) {
+        let done = DispatchSemaphore(value: 0), started = Date()
+        var line = "still waiting"
+        DispatchQueue.global().async {
+            let direct: String
+            do { direct = "\(try Data(contentsOf: file).count) bytes" } catch { direct = "\((error as NSError).domain) \((error as NSError).code)" }
+            let data = CFPreferencesCopyValue(key as CFString, path, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? Data
+            var wrote = "nothing to write"
+            if let data, let off = changed(data, to: false) {
+                CFPreferencesSetValue(key as CFString, off as CFData, path, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+                let ok = CFPreferencesSynchronize(path, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+                Thread.sleep(forTimeInterval: 2)
+                let after = CFPreferencesCopyValue(key as CFString, path, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? Data
+                wrote = "synchronize \(ok), then reads \(allowed(list(after)))"
+                CFPreferencesSetValue(key as CFString, data as CFData, path, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+                CFPreferencesSynchronize(path, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            }
+            line = "file \(direct); preferences \(data?.count ?? -1) bytes, \(wrote)"
+            done.signal()
+        }
+        let ended = done.wait(timeout: .now() + 12) == .success
+        say("\(when): \(ended ? line : "still waiting after 12 s") (\(String(format: "%.1f", Date().timeIntervalSince(started))) s)")
+    }
+    DispatchQueue.main.async {
+        let again = CommandLine.arguments.contains("again")
+        look(again ? "opened again" : "before")
+        if !again {
+            app.activate(ignoringOtherApps: true)
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.prompt = "Allow"
+            panel.directoryURL = file.deletingLastPathComponent()
+            let answer = panel.runModal()
+            say("panel: \(answer == .OK ? "chose \(panel.url?.lastPathComponent ?? "?")" : "cancelled")")
+            look("after")
+        }
+        exit(0)
+    }
+    app.run()
+}
 say("macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 say("trusted \(AXIsProcessTrusted()), file there \(FileManager.default.fileExists(atPath: file.path)), readable \((try? Data(contentsOf: file))?.count ?? -1)")
 say("keys \(outer().map { Array($0.keys) } ?? [])")
