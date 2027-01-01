@@ -3,8 +3,12 @@ import AppKit
 @MainActor
 private enum App {
     // NSApplication.delegate is weak; this keeps the controller alive.
-    static let controller: any NSApplicationDelegate =
-        CommandLine.arguments.contains { $0.hasPrefix("--drive") } ? DemoDriver() : AppController()
+    static let controller: any NSApplicationDelegate = {
+        #if DRIVE
+        if CommandLine.arguments.contains(where: { $0.hasPrefix("--drive") }) { return DemoDriver() }
+        #endif
+        return AppController()
+    }()
 
     static func run() {
         let app = NSApplication.shared

@@ -16,6 +16,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
             if CommandLine.arguments.contains("--drive-settings") { await SettingsPictures.take(); exit(0) }
+            if CommandLine.arguments.contains("--drive-prepare"), CommandLine.arguments.contains("--edge") { Self.prepareEdge(); exit(0) }
             if CommandLine.arguments.contains("--drive-prepare") { // Settings for the next copy to start with.
                 var p = Preferences(saved: UserDefaults.standard.data(forKey: "preferences"))
                 if CommandLine.arguments.contains("--limits") {
@@ -33,7 +34,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
                 extra?.button?.title = "Tx"
                 return
             }
-            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else if CommandLine.arguments.contains("--drive-limits") { await limits() } else if CommandLine.arguments.contains("--drive-editors") { await editors() } else { await run() }
+            if CommandLine.arguments.contains("--drive-files") { await files() } else if CommandLine.arguments.contains("--drive-more") { await more() } else if CommandLine.arguments.contains("--drive-extras") { await extras() } else if CommandLine.arguments.contains("--drive-limits") { await limits() } else if CommandLine.arguments.contains("--drive-editors") { await editors() } else if CommandLine.arguments.contains("--drive-edge") { await edge() } else { await run() }
             print(failures == 0 ? "\nE2E PASSED" : "\nE2E FAILED: \(failures)")
             fflush(stdout)
             exit(failures == 0 ? 0 : 1)
@@ -314,7 +315,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     // MARK: Joined windows, the rest of what can be done with them
 
-    private func rightClick() async {
+    func rightClick() async {
         for type in [CGEventType.rightMouseDown, .rightMouseUp] {
             let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: cursor, mouseButton: .right)
             e?.flags = []
@@ -1182,7 +1183,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
 
     // MARK: Windows
 
-    private func frame(_ w: AXWindow) -> CGRect? { ListedWindow.current().first { $0.key == w.windowID }?.frame }
+    func frame(_ w: AXWindow) -> CGRect? { ListedWindow.current().first { $0.key == w.windowID }?.frame }
 
     private func place(_ w: AXWindow, _ target: CGRect) async {
         // An app that has only just launched can drop or undo a request, so check and ask again.
@@ -1200,7 +1201,7 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
         check(false, "test setup: \(w.appName) can be placed")
     }
 
-    private func window(of name: String) async -> AXWindow? {
+    func window(of name: String) async -> AXWindow? {
         for _ in 0..<20 {
             for app in NSWorkspace.shared.runningApplications where app.localizedName == name {
                 let pid = app.processIdentifier
@@ -1216,9 +1217,10 @@ final class DemoDriver: NSObject, NSApplicationDelegate {
     var cursor = CGPoint(x: 400, y: 400)
 
     private var option = false
+    var command = false
     private func post(_ type: CGEventType) {
         let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: cursor, mouseButton: .left)
-        e?.flags = option ? .maskAlternate : [] // Otherwise the last shortcut's modifiers stay held, and Finder copies.
+        e?.flags = command ? .maskCommand : option ? .maskAlternate : [] // Otherwise the last shortcut's modifiers stay held, and Finder copies.
         e?.post(tap: .cghidEventTap)
     }
     func press() async { post(.leftMouseDown); await pause(60) }

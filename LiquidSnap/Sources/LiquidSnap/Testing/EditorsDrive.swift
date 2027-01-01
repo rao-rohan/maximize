@@ -46,7 +46,7 @@ extension DemoDriver {
         return true
     }
 
-    private func desktopIcon(_ name: String, _ finder: pid_t) async -> CGRect? {
+    func desktopIcon(_ name: String, _ finder: pid_t) async -> CGRect? {
         let stem = (name as NSString).deletingPathExtension
         return await AXQueues.run(pid: finder) {
             func walk(_ e: AXUIElement, _ depth: Int) -> CGRect? {
@@ -164,7 +164,7 @@ extension DemoDriver {
     }
 
     /// Windows on any level, by who owns them. Menus and system panels are above the ordinary ones.
-    private func windows() -> [(id: UInt32, owner: String, size: CGSize)] {
+    func windows() -> [(id: UInt32, owner: String, size: CGSize)] {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         return list.compactMap { info in
             guard let id = info[kCGWindowNumber as String] as? UInt32, let owner = info[kCGWindowOwnerName as String] as? String,
